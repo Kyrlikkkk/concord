@@ -16,8 +16,9 @@ class RulesScreenTests(unittest.TestCase):
     def test_edit_starts_from_saved_run(self):
         page = rules_page(self.rules, {})
         self.assertIn('action="/new"', page)
-        self.assertIn('name="mode_0" value="text" checked', page)
-        self.assertNotIn('name="mode_1" value="text" checked', page)
+        for i, mode in enumerate(("text", "exact")):
+            options = page.split(f'<select name="mode_{i}">')[1].split("</select>")[0]
+            self.assertIn(f'value="{mode}" selected', options)
         for value in ("каталог.id", "справочник.id", 'value="52.5"', 'value="88"',
                       "название &lt;старое&gt;"):
             self.assertIn(value, page)

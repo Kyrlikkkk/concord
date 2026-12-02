@@ -4,7 +4,8 @@ from urllib.parse import urlencode
 
 from .diagnostics import explain_pair, search_right
 from .matching import values
-from .view_html import REASONS, badge, html, identifier, layout, outcome_label, variants
+from .view_html import (MODE_LABELS, REASONS, badge, html, identifier, layout,
+                        outcome_label, partial_explanation, variants)
 
 
 def diagnostic_link(n, query, page, right=None):
@@ -80,9 +81,9 @@ def explanation(result, rules, *, pair_only=False):
         if evaluated:
             used = f["used_value"]
             basis = f' · учтено <code>{html(used)}</code>' if used is not None else ""
-            scoring = (f'<div class="field-result {f["outcome"]}"><b>{outcome_label(f)}</b>'
-                       f' · вклад {f["points"]:g} из {f["weight"]:g}{basis}</div>')
-        mode = {"text": "Нормализованный текст", "exact": "Точное значение"}[f["mode"]]
+            detail = partial_explanation(f) or f' · вклад {f["points"]:g} из {f["weight"]:g}{basis}'
+            scoring = f'<div class="field-result {f["outcome"]}"><b>{outcome_label(f)}</b>{detail}</div>'
+        mode = MODE_LABELS[f["mode"]]
         rows.append(f"""<tr><th scope="row">{html(f['left_path'])} ↔ {html(f['right_path'])}<small>{mode}</small></th>
             <td>{variants(f['left_values'])}</td><td>{variants(f['right_values'])}</td>
             <td>{block_reason(f)}{scoring}</td></tr>""")

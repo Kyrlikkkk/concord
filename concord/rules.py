@@ -3,6 +3,11 @@ from dataclasses import dataclass
 from math import isfinite, sqrt
 import unicodedata
 
+from .typos import TYPO_RULES, closest_values
+
+
+MODES = ("text", "exact", *TYPO_RULES)
+
 
 @dataclass(frozen=True)
 class Field:
@@ -47,8 +52,8 @@ class Rules:
         for field in fields:
             if type(field.block_on_conflict) is not bool:
                 raise ValueError("Для блокировки при расхождении укажите true или false")
-            if field.mode not in ("exact", "text"):
-                raise ValueError("Доступные сравнения: exact и text")
+            if field.mode not in MODES:
+                raise ValueError("Доступные сравнения: " + ", ".join(MODES))
             if not number(field.weight) or not 0 < field.weight <= 100:
                 raise ValueError("Вес должен быть в диапазоне (0, 100]")
         if not all(number(t) for t in (rules.review, rules.accept)):
@@ -63,8 +68,11 @@ def number(value):
 
 
 def normalize(value, mode):
-    if mode == "text":
+    if mode in ("text", "name_one_letter"):
         return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
+    if mode == "email_domain_swap":
+        mailbox, sep, domain = value.strip().partition("@")
+        return mailbox + sep + domain.lower()
     return value if value.strip() else ""
 
 
@@ -76,12 +84,16 @@ def compare(rules, left, right):
         a, b = left.get(index, {}), right.get(index, {})
         shared = sorted(a.keys() & b.keys())
         best = None
+        partial = None
         points = 0.0
         if shared:
             # Один признак вносит вклад один раз, даже при нескольких совпадениях.
             best = min(shared, key=lambda key: max(a[key]["counts"]))
             points = field.weight / sqrt(max(a[best]["counts"]))
             result = "equal"
+        elif a and b and field.mode in TYPO_RULES and (partial := closest_values(field.mode, a, b)):
+            points = field.weight * partial["credit"] / sqrt(partial["frequency"])
+            result = "similar"
         elif a and b:
             blocking_conflict |= field.block_on_conflict
             result = "different"
@@ -92,6 +104,7 @@ def compare(rules, left, right):
             "left_path": field.left, "right_path": field.right, "mode": field.mode,
             "weight": field.weight, "left_values": a, "right_values": b,
             "shared": shared, "used_value": best, "outcome": result, "points": points,
+            **({"partial_match": partial} if partial else {}),
             **({} if field.block_on_conflict else {"block_on_conflict": False}),
         })
     score = round(100 * total / sum(f.weight for f in rules.fields), 2)

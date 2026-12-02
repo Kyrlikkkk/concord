@@ -9,7 +9,7 @@ from .sources.profile import Profile
 from .suggestions.ranking import suggest_fields
 from .suggestions.sample import sample_fields
 from .suggestions.selection import compile_selection, make_draft
-from .view_html import html, layout
+from .view_html import comparison_help, html, layout, mode_options
 
 
 def _single(form, name):
@@ -94,19 +94,20 @@ def suggest_page(run, form, token):
     rows = []
     policies = {(left.strip(), right.strip()): policy for left, right, policy in
                 zip(form.get("field_left", []), form.get("field_right", []), form.get("field_block_on_conflict", []))}
+    modes = {(left.strip(), right.strip()): mode for left, right, mode in
+             zip(form.get("field_left", []), form.get("field_right", []), form.get("field_mode", []))}
     for index, (field, suggestion) in enumerate(zip(draft["fields"], report["suggestions"]), 1):
         policy = policies.get((field["left"], field["right"]), "block")
+        field["mode"] = modes.get((field["left"], field["right"]), field["mode"])
         field["block_on_conflict"] = parse_conflict(policy)
         control = conflict_select(f"block_on_conflict_{index}", policy, f"При расхождении {field['left']} и {field['right']}")
         # Браузер отправит контекст только тех маршрутов, которые выбрал аналитик.
         choice = html(json.dumps([index, field], ensure_ascii=False, separators=(",", ":")))
-        options = "".join(f'<option value="{mode}"{" selected" if mode == field["mode"] else ""}>{label}</option>'
-                          for mode, label in (("text", "Нормализованный текст"), ("exact", "Точное совпадение")))
         reasons = " ".join(html(reason) for reason in suggestion["reasons"])
         rows.append(f"""<tr><td><input type="checkbox" name="choice" value="{choice}"
             aria-label="Сравнивать {html(field['left'])} с {html(field['right'])}"></td>
             <td>{_preview(suggestion['left'])}</td><td>{_preview(suggestion['right'])}</td>
-            <td><label>Режим<select name="mode_{index}">{options}</select></label>
+            <td><label>Режим<select name="mode_{index}">{mode_options(field["mode"])}</select></label>
             <label>Вес<input type="number" name="weight_{index}" value="1" min="0" max="100" step="any"></label>
             <label>При расхождении{control}</label>
             <details><summary>Основания подбора</summary><small>{reasons}</small></details></td></tr>""")
@@ -126,5 +127,6 @@ def suggest_page(run, form, token):
         <section class="form-group"><h2>Предложенные пары полей</h2>
         <p>Отметьте признаки для расчёта. Каждое поле можно выбрать один раз с каждой стороны.</p>
         <div class="scroll"><table><thead><tr><th>Выбор</th><th>Слева · примеры</th>
-        <th>Справа · примеры</th><th>Сравнение</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div></section>
+        <th>Справа · примеры</th><th>Сравнение</th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
+        {comparison_help()}</section>
         {passwords}<button class="primary-action" type="submit">Запустить с выбранными полями</button></form>""")

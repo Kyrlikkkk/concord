@@ -1,7 +1,7 @@
 """Правила сохранённого запуска и подготовка настроек следующего."""
 from .conflict_form import conflict_select, conflict_value, parse_conflict
 from .rules import Rules
-from .view_html import html, layout
+from .view_html import comparison_help, html, layout, mode_options
 
 
 def edited_rules(rules, params):
@@ -21,11 +21,10 @@ def edited_rules(rules, params):
 
     fields = []
     for i, field in enumerate(rules.fields):
-        mode = params.get(f"mode_{i}", [])
-        if mode not in ([], ["text"]):
-            raise ValueError("Неизвестный режим нормализации")
+        # В старой форме снятый переключатель точного сравнения не передавал mode.
+        mode = value(f"mode_{i}") if f"mode_{i}" in params else "exact"
         policy = f"block_on_conflict_{i}"
-        fields.append(dict(left=field.left, right=field.right, mode="text" if mode else "exact",
+        fields.append(dict(left=field.left, right=field.right, mode=mode,
                            weight=number(f"weight_{i}"),
                            block_on_conflict=parse_conflict(value(policy)) if policy in params else field.block_on_conflict))
     review = number("review")
@@ -39,10 +38,9 @@ def rules_page(rules, params):
     weights = []
     for i, field in enumerate(rules.fields):
         left, right = html(field.left), html(field.right)
-        checked = " checked" if field.mode == "text" else ""
-        normalization.append(f"""<label class="rule-switch-row">
-            <input type="checkbox" class="rule-switch" name="mode_{i}" value="text"{checked}>
-            <span><b>{left}</b><small>Нормализовать для сравнения с {right}</small></span></label>""")
+        normalization.append(f"""<label class="rule-mode-row">
+            <b>{left} ↔ {right}</b>
+            <select name="mode_{i}">{mode_options(field.mode)}</select></label>""")
         policy = conflict_select(f"block_on_conflict_{i}", conflict_value(field.block_on_conflict),
                                  f"При расхождении {field.left} и {field.right}")
         weights.append(f"""<tr><td><code>{left}</code></td><td class="rule-arrow" aria-hidden="true">→</td>
@@ -65,13 +63,10 @@ def rules_page(rules, params):
         <p>Нормализация, поля и пороги выбранного запуска.</p></div>
         <button class="primary-action" type="submit">Применить к новому запуску</button></div>
         <div class="rules-grid"><div class="rule-column">
-        <section><div class="rule-panel-heading"><h2>Нормализация значений</h2>
-        <small>Единый регистр, совместимая форма Unicode и выравнивание пробелов.</small></div>
+        <section><div class="rule-panel-heading"><h2>Сравнение значений</h2>
+        <small>Выберите, какие различия допустимы для каждого признака.</small></div>
         {''.join(normalization)}
-        <details class="rule-explanation"><summary>Как сравниваются значения</summary>
-        <p>Включённый переключатель приводит обе стороны к форме Unicode NFKC и одному регистру,
-        убирает крайние пробелы и заменяет пробельные последовательности одним пробелом.
-        При выключенном переключателе сравнивается точное значение. Пустые значения пропускаются в обоих режимах.</p></details>
+        {comparison_help()}
         </section>
         <section><div class="rule-panel-heading"><h2>Сопоставление полей и веса</h2>
         <small>Вес задаёт максимальный вклад поля. Итоговый балл выражается в процентах от суммы весов.</small></div>

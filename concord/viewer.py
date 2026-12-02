@@ -26,7 +26,8 @@ from .rules import Rules
 from .review_store import ReviewConflict, load_run, set_decision
 from .review_export import csv_chunks
 from .review_screen import MANUAL_LABELS, comparison_page
-from .view_html import LABELS, REASONS, badge, html, identifier, layout, outcome_label, variants
+from .view_html import (LABELS, MODE_LABELS, REASONS, badge, html, identifier, layout,
+                        outcome_label, partial_explanation, variants)
 
 PAGE_SIZE = 20
 
@@ -213,10 +214,15 @@ def detail_page(db, rules, n):
     if "score" in comparison:
         info += f'<p>Сходство {comparison["score"]:g}%. Нижний порог кандидата — {rules.review:g}%, порог автосовпадения — {rules.accept:g}%.</p>'
     for field in comparison.get("evidence", []):
+        basis = partial_explanation(field)
+        if not basis:
+            used = field["used_value"]
+            value = f"Учтённое значение: {identifier(used)} · " if used is not None else ""
+            basis = f'<small>{value}Вклад {field["points"]:.2f} из {field["weight"]:g}</small>'
         info += f"""<section class="field"><strong>{html(field["left_path"])} ↔ {html(field["right_path"])}</strong>
-            <div class="values"><div>{variants(field["left_values"])}</div><div>{variants(field["right_values"])}</div></div>
-            <small>{outcome_label(field)} · {html(field["mode"])} ·
-            Учтённое значение: {identifier(field["used_value"])} · Вклад {field["points"]:.2f} из {field["weight"]:g}</small></section>"""
+            <div class="values"><div><small>Левый источник</small>{variants(field["left_values"])}</div>
+            <div><small>Правый источник</small>{variants(field["right_values"])}</div></div>
+            <small>{outcome_label(field)} · {html(MODE_LABELS[field["mode"]])}</small>{basis}</section>"""
     return layout(info)
 
 

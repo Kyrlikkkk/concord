@@ -102,7 +102,7 @@ def _score_row(n, item, field_count):
             if outcome == "different":
                 if field.get("block_on_conflict", True):
                     return n, score, 0, status
-            elif outcome not in ("equal", "missing"):
+            elif outcome not in ("equal", "similar", "missing"):
                 complete = False
         if complete:
             return n, score, 1, status

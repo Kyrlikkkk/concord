@@ -1,3 +1,4 @@
 psycopg[binary]>=3.2,<4
 PyMySQL[rsa]>=1.1.1,<2
 SQLAlchemy>=2.0.36,<2.1
+RapidFuzz>=3.14,<4
