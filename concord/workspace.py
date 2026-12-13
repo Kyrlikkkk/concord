@@ -10,10 +10,11 @@ import sqlite3
 from .review_store import STATUSES, indexed_counts, load_run, result_signature, review_path
 from .rules import Rules
 from .run_snapshot import SnapshotUnavailable, open_snapshot
+from .run_comparison import RunComparison
 
 
 def run_key(path):
-    return sha256(os.fsencode(str(path))).hexdigest()[:24]
+    return sha256(os.fsencode(str(Path(path).resolve()))).hexdigest()[:24]
 
 
 class OpenRun:
@@ -54,6 +55,7 @@ class Workspace:
         self.files = {}
         self.entries = {}
         self.verified = {}
+        self.comparison = None
         if self.initial is None:
             recent = self.listing()
             if recent:
@@ -62,6 +64,8 @@ class Workspace:
             self.open(self.initial)
 
     def close(self):
+        if self.comparison is not None:
+            self.comparison.close()
         for run in self.opened.values():
             run.resources.close()
 
@@ -81,6 +85,7 @@ class Workspace:
         return profiles
 
     def open(self, path):
+        path = Path(path).resolve()
         if path not in self.opened:
             new = OpenRun(path, self.verified.pop(path, None))
             if len(self.opened) >= 3:
@@ -144,3 +149,21 @@ class Workspace:
             self.listing()
         path = self.files.get(key)
         return self.open(path) if path is not None and path.is_file() else None
+
+    def compare_runs(self, before_key, after_key):
+        if before_key not in self.files or after_key not in self.files:
+            self.listing()
+        before_path = self.files.get(before_key)
+        after_path = self.files.get(after_key)
+        if before_path is None or after_path is None or not before_path.is_file() or not after_path.is_file():
+            raise ValueError("Выберите два сохранённых запуска")
+        with ExitStack() as stack:
+            before = OpenRun(before_path, self.verified.pop(before_path, None))
+            stack.callback(before.resources.close)
+            after = OpenRun(after_path, self.verified.pop(after_path, None))
+            stack.callback(after.resources.close)
+            comparison = RunComparison(before, after)
+        if self.comparison is not None:
+            self.comparison.close()
+        self.comparison = comparison
+        return comparison
