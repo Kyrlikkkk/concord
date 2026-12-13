@@ -3,8 +3,10 @@ import re
 
 try:
     from rapidfuzz.distance.Levenshtein import distance
+    from rapidfuzz.distance.OSA import distance as osa_distance
 except ModuleNotFoundError:  # Базовый запуск с JSONL поддерживает чистый Python.
     distance = None
+    osa_distance = None
 
 
 PARTIAL_CREDIT = 0.5
@@ -43,6 +45,10 @@ def name_one_letter(left, right):
     shorter, longer = (left, right) if len(left) < len(right) else (right, left)
     if not _one_insertion(shorter, longer):
         return None
+    return _name_detail(left, right)
+
+
+def _name_detail(left, right):
     words, others = left.split(), right.split()
     if len(words) < 2 or len(words) != len(others):
         return None
@@ -58,7 +64,38 @@ def name_one_letter(left, right):
             "matching_words": [a for a, b in zip(words, others) if a == b]}
 
 
-TYPO_RULES = {"email_domain_swap": email_domain_swap, "name_one_letter": name_one_letter}
+def name_typo(left, right):
+    """Одна правка в слове ФИО, включая замену и перестановку соседних букв."""
+    if len(left) != len(right):
+        detail = name_one_letter(left, right)
+        if detail:
+            detail["operation"] = "insert" if len(left) < len(right) else "delete"
+        return detail
+    if osa_distance is not None and osa_distance(left, right, score_cutoff=1) != 1:
+        return None
+    detail = _name_detail(left, right)
+    if detail is None:
+        return None
+    a, b = detail["left_word"], detail["right_word"]
+    if len(a) != len(b):
+        return None
+    changes = [i for i in range(len(a)) if a[i] != b[i]]
+    if not all(a[i].isalpha() and b[i].isalpha() for i in changes):
+        return None
+    if len(changes) == 1:
+        detail["operation"] = "replace"
+    elif len(changes) == 2:
+        i, j = changes
+        if j != i + 1 or a[i] != b[j] or a[j] != b[i]:
+            return None
+        detail["operation"] = "swap"
+    else:
+        return None
+    return detail
+
+
+TYPO_RULES = {"email_domain_swap": email_domain_swap, "name_one_letter": name_one_letter,
+              "name_typo": name_typo}
 
 
 def closest_values(mode, left, right):

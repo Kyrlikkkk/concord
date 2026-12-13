@@ -68,7 +68,7 @@ def number(value):
 
 
 def normalize(value, mode):
-    if mode in ("text", "name_one_letter"):
+    if mode in ("text", "name_one_letter", "name_typo"):
         return " ".join(unicodedata.normalize("NFKC", value).casefold().split())
     if mode == "email_domain_swap":
         mailbox, sep, domain = value.strip().partition("@")

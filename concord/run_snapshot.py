@@ -15,6 +15,8 @@ ALGORITHM = "blocking-frequency-score-v1"
 
 
 def _algorithm(header):
+    if any(field["mode"] == "name_typo" for field in header["rules"]["fields"]):
+        return "all-shared-values-name-typo-score-v2"
     if any(field["mode"] in TYPO_RULES for field in header["rules"]["fields"]):
         return "all-shared-values-typo-score-v1"
     if "block_limit" not in header["rules"]:

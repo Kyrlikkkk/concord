@@ -27,6 +27,25 @@ def one_pair(mode, left, right):
 
 
 class TypoComparisonTests(unittest.TestCase):
+    def test_name_typo_operations_and_limits(self):
+        left = "Соколова Анна Игоревна"
+        for right, operation in [
+            ("Сокодова Анна Игоревна", "replace"), ("Соклоова Анна Игоревна", "swap"),
+            ("Соклова Анна Игоревна", "delete"), ("Соколоова Анна Игоревна", "insert"),
+            ("Сокодова Инна Игоревна", None), ("Скколова Анна Игоровна", None),
+            ("Скоолова Анна Игоревна", "swap"), ("Соковола Анна Игоревна", None),
+            ("Соколова Игоревна Анна", None), ("Соко-ова Анна Игоревна", None),
+        ]:
+            with self.subTest(right=right):
+                result = one_pair("name_typo", left, right)
+                with patch.multiple("concord.typos", distance=None, osa_distance=None):
+                    self.assertEqual(one_pair("name_typo", left, right), result)
+                field = result["evidence"][1]
+                self.assertEqual(field.get("partial_match", {}).get("operation"), operation)
+                self.assertEqual(field["points"], 15 if operation else 0)
+                if operation in ("replace", "swap"):
+                    self.assertEqual(one_pair("name_one_letter", left, right)["evidence"][1]["points"], 0)
+
     def test_email_score_outcomes_and_conflict(self):
         address = "margo285711@post.test"
         for right, outcome, points, status in [
