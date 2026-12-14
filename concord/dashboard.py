@@ -86,7 +86,7 @@ def select_filter(name, labels, value, accessible_name):
     return f'<select aria-label="{accessible_name}" name="{name}">{options}</select>'
 
 
-def history_page(runs, current, params):
+def history_page(runs, current, params, token=None):
     query = params.get("q", [""])[0].strip()
     state = params.get("result", [""])[0]
     period = params.get("period", [""])[0]
@@ -138,4 +138,16 @@ def history_page(runs, current, params):
         <th>Совпадения / Возможные совпадения / Без пары</th><th>Статус</th><th></th></tr></thead><tbody>{''.join(rows)}</tbody></table></div>
         <footer>Показано {min(offset + 1, len(found))}–{min(offset + page_size, len(found))} из {len(found)}
         <div>{' &nbsp; '.join(links)}</div></footer></section>"""
+    if token is not None:
+        options = "".join(f'<option value="{html(run["key"])}" {"selected" if index == 0 else ""}>{html(run["name"])} · {html(run["time"])}</option>'
+                          for index, run in enumerate(runs))
+        later = "".join(f'<option value="{html(run["key"])}" {"selected" if index == min(1, len(runs) - 1) else ""}>{html(run["name"])} · {html(run["time"])}</option>'
+                        for index, run in enumerate(runs))
+        body += f"""<section class="dash-history comparison-start"><h2>Сравнить два запуска</h2>
+            <p>Показывает переходы автоматических статусов на одинаковых сохранённых данных.</p>
+            <form class="history-filters" action="/history/compare" method="post">
+            <input type="hidden" name="token" value="{html(token)}"><label>До<select name="before">{options}</select></label>
+            <label>После<select name="after">{later}</select></label>
+            <label>Файл независимой разметки (необязательно)<input type="text" name="truth_path" maxlength="4096"></label>
+            <button class="primary-action" type="submit">Сравнить</button></form></section>"""
     return layout(body, active="history")

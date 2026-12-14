@@ -10,7 +10,7 @@ import sqlite3
 from .review_store import STATUSES, indexed_counts, load_run, result_signature, review_path
 from .rules import Rules
 from .run_snapshot import SnapshotUnavailable, open_snapshot
-from .run_comparison import RunComparison
+from .run_comparison import RunComparison, truth_signature
 
 
 def run_key(path):
@@ -56,6 +56,8 @@ class Workspace:
         self.entries = {}
         self.verified = {}
         self.comparison = None
+        self.comparison_key = None
+        self.comparison_tokens = {}
         if self.initial is None:
             recent = self.listing()
             if recent:
@@ -150,20 +152,54 @@ class Workspace:
         path = self.files.get(key)
         return self.open(path) if path is not None and path.is_file() else None
 
-    def compare_runs(self, before_key, after_key):
+    def compare_runs(self, before_key, after_key, truth_path=None):
         if before_key not in self.files or after_key not in self.files:
             self.listing()
         before_path = self.files.get(before_key)
         after_path = self.files.get(after_key)
         if before_path is None or after_path is None or not before_path.is_file() or not after_path.is_file():
             raise ValueError("Выберите два сохранённых запуска")
+        if before_key == after_key:
+            raise ValueError("Выберите два разных запуска")
+        key = (before_key, after_key, truth_signature(truth_path),
+               result_signature(before_path.stat()), result_signature(after_path.stat()))
+        if self.comparison is not None and self.comparison_key == key:
+            return self.comparison
         with ExitStack() as stack:
             before = OpenRun(before_path, self.verified.pop(before_path, None))
             stack.callback(before.resources.close)
             after = OpenRun(after_path, self.verified.pop(after_path, None))
             stack.callback(after.resources.close)
-            comparison = RunComparison(before, after)
+            comparison = RunComparison(before, after, truth_path)
         if self.comparison is not None:
             self.comparison.close()
         self.comparison = comparison
+        self.comparison_key = key
         return comparison
+
+    def active_comparison(self, before_key, after_key):
+        if self.comparison is not None and self.comparison_key[:2] == (before_key, after_key):
+            signature = self.comparison_key[2]
+            if signature is None or truth_signature(signature[0]) == signature:
+                return self.comparison
+            return self.compare_runs(before_key, after_key, signature[0])
+        return self.compare_runs(before_key, after_key)
+
+    def remember_comparison(self, token, before_key, after_key, truth_path=None):
+        comparison = self.compare_runs(before_key, after_key, truth_path)
+        label_stat = Path(comparison.truth_signature[0]).stat() if comparison.truth_signature else None
+        self.comparison_tokens[token] = before_key, after_key, truth_path, comparison.truth_signature, result_signature(label_stat) if label_stat else None
+        while len(self.comparison_tokens) > 8:
+            self.comparison_tokens.pop(next(iter(self.comparison_tokens)))
+
+    def comparison_for_token(self, token):
+        saved = self.comparison_tokens.get(token)
+        if saved is None:
+            raise ValueError("Контекст сравнения устарел. Выберите запуски и разметку снова")
+        before, after, truth_path, truth_config, label_signature = saved
+        if self.comparison is not None and self.comparison_key[:2] == (before, after):
+            before_path, after_path = self.files.get(before), self.files.get(after)
+            label_stat = result_signature(Path(truth_path).stat()) if truth_path else None
+            if before_path and after_path and truth_config == self.comparison_key[2] and label_signature == label_stat and self.comparison_key[3:] == (result_signature(before_path.stat()), result_signature(after_path.stat())):
+                return self.comparison, before, after
+        return self.compare_runs(before, after, truth_path), before, after

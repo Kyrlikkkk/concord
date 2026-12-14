@@ -1,4 +1,7 @@
 from contextlib import closing
+import csv
+from io import StringIO
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -8,6 +11,7 @@ from concord.review_store import set_decision
 from concord.rules import Rules
 from concord.run_snapshot import snapshot_name
 from concord.runs import export_run
+from concord.review_export import comparison_csv_chunks
 from concord.workspace import OpenRun, Workspace, run_key
 
 
@@ -30,10 +34,10 @@ class RunComparisonTests(unittest.TestCase):
         export_run(path, self.left if left is None else left, self.right if right is None else right, rules, {})
         return path
 
-    def compare(self, first, second):
+    def compare(self, first, second, truth_path=None):
         workspace = Workspace(first, self.root)
         self.addCleanup(workspace.close)
-        return workspace.compare_runs(run_key(first), run_key(second))
+        return workspace.compare_runs(run_key(first), run_key(second), truth_path)
 
     def test_transitions_keep_typed_ids_duplicates_and_pages(self):
         first = self.create_run("first.jsonl", self.rules(50))
@@ -105,6 +109,95 @@ class RunComparisonTests(unittest.TestCase):
         comparison = self.compare(first, second)
         self.assertTrue(comparison.complete)
         self.assertEqual(comparison.transition_counts(), {("accepted", "not_candidate"): 1})
+        row, = comparison.page("accepted", "not_candidate", details=True)[0]
+        self.assertIsNone(row["after_result"])
+
+    def test_independent_labels_filter_only_explicit_pairs(self):
+        first = self.create_run("first.jsonl", self.rules(50))
+        second = self.create_run("second.jsonl", self.rules(90))
+        labels = self.root / "labels.jsonl"
+        labels.write_text("\n".join((
+            json.dumps(dict(left_id="007", right_id="1", correct=True)),
+            json.dumps(dict(left_id=7, right_id=1, correct=False)),
+        )), encoding="utf-8")
+        comparison = self.compare(first, second, labels)
+        self.assertEqual(comparison.transition_counts("correct"), {("below_threshold", "accepted"): 1})
+        self.assertEqual(comparison.transition_counts("false"), {("below_threshold", "accepted"): 1})
+        self.assertEqual(comparison.transition_counts("unknown"), {("below_threshold", "accepted"): 2})
+        rows, _ = comparison.page("below_threshold", "accepted", truth="correct", details=True)
+        self.assertEqual(rows[0]["truth"], "correct")
+
+    def test_invalid_or_conflicting_labels_are_rejected_without_temp_index(self):
+        first = self.create_run("first.jsonl", self.rules(50))
+        second = self.create_run("second.jsonl", self.rules(90))
+        labels = self.root / "labels.jsonl"
+        labels.write_text("\n".join((
+            json.dumps(dict(left_id="007", right_id=1, correct=True)),
+            json.dumps(dict(left_id="007", right_id=1, correct=False)),
+        )), encoding="utf-8")
+        workspace = Workspace(first, self.root)
+        self.addCleanup(workspace.close)
+        with self.assertRaisesRegex(ValueError, "противоречивые"):
+            workspace.compare_runs(run_key(first), run_key(second), labels)
+        self.assertIsNone(workspace.comparison)
+        with self.assertRaisesRegex(ValueError, "существующий файл"):
+            workspace.compare_runs(run_key(first), run_key(second), self.root / "missing.jsonl")
+
+    def test_comparison_csv_streams_active_filter_and_empty_selection(self):
+        first = self.create_run("first.jsonl", self.rules(50))
+        second = self.create_run("second.jsonl", self.rules(90))
+        comparison = self.compare(first, second)
+        data = b"".join(comparison_csv_chunks(comparison, first.name, second.name,
+                                                self.rules(50), self.rules(90),
+                                                "below_threshold", "accepted", query="007")).decode()
+        rows = list(csv.DictReader(StringIO(data, newline="")))
+        self.assertEqual(len(rows), 2)
+        self.assertEqual({row["left_id"] for row in rows}, {"007"})
+        self.assertEqual({row["truth"] for row in rows}, {"unknown"})
+        empty = b"".join(comparison_csv_chunks(comparison, first.name, second.name,
+                                                 self.rules(50), self.rules(90),
+                                                 "review", "accepted")).decode()
+        self.assertEqual(list(csv.DictReader(StringIO(empty, newline=""))), [])
+
+    def test_same_run_is_rejected_and_formula_id_has_lossless_csv_value(self):
+        first = self.create_run("first.jsonl", self.rules(50), [dict(id="=007", code="same")], [dict(key=1, code="same")])
+        second = self.create_run("second.jsonl", self.rules(90), [dict(id="=007", code="same")], [dict(key=1, code="same")])
+        workspace = Workspace(first, self.root)
+        self.addCleanup(workspace.close)
+        with self.assertRaisesRegex(ValueError, "разных"):
+            workspace.compare_runs(run_key(first), run_key(first))
+        comparison = workspace.compare_runs(run_key(first), run_key(second))
+        record, = csv.DictReader(StringIO(b"".join(comparison_csv_chunks(comparison, run_key(first), run_key(second), self.rules(50), self.rules(90), "review", "accepted")).decode()))
+        self.assertEqual(record["left_id"], "'=007")
+        self.assertEqual(json.loads(record["left_id_json"]), "=007")
+
+    def test_context_token_restores_labels_after_other_comparison(self):
+        first = self.create_run("first.jsonl", self.rules(50))
+        second = self.create_run("second.jsonl", self.rules(90))
+        labels = self.root / "labels.jsonl"
+        labels.write_text(json.dumps(dict(left_id="007", right_id="1", correct=True)), encoding="utf-8")
+        workspace = Workspace(first, self.root)
+        self.addCleanup(workspace.close)
+        workspace.remember_comparison("labelled", run_key(first), run_key(second), labels)
+        other = self.root / "other.jsonl"
+        other.write_text(json.dumps(dict(left_id=7, right_id=1, correct=False)), encoding="utf-8")
+        workspace.remember_comparison("other", run_key(first), run_key(second), other)
+        restored, _, _ = workspace.comparison_for_token("labelled")
+        self.assertEqual(restored.transition_counts("correct"), {("below_threshold", "accepted"): 1})
+        with self.assertRaisesRegex(ValueError, "устарел"):
+            workspace.comparison_for_token("missing")
+
+    def test_rewritten_run_path_does_not_reuse_stale_comparison(self):
+        first = self.create_run("first.jsonl", self.rules(50))
+        second = self.create_run("second.jsonl", self.rules(90))
+        workspace = Workspace(first, self.root)
+        self.addCleanup(workspace.close)
+        before = workspace.compare_runs(run_key(first), run_key(second))
+        second.unlink()
+        self.create_run("second.jsonl", self.rules(50))
+        with self.assertRaisesRegex(ValueError, "отличается"):
+            workspace.compare_runs(run_key(first), run_key(second))
+        self.assertEqual(before.transition_counts(), {("below_threshold", "accepted"): 4})
 
     def test_reordered_fields_have_same_projection(self):
         left = [dict(id="007", code="same", city="Moscow")]
