@@ -2,7 +2,7 @@ from urllib.parse import urlencode
 import json
 
 from .dashboard import number, select_filter
-from .view_html import REASONS, html, identifier, layout, outcome_label
+from .view_html import MODE_LABELS, REASONS, html, identifier, layout, outcome_label, partial_explanation
 
 
 STATUS_LABELS = {
@@ -22,14 +22,14 @@ def _result(result, status, link=""):
     evidence = result.get("evidence")
     detail = ""
     if evidence:
-        detail = "<ul>" + "".join(f'<li>{html(field.get("left_path", ""))} ↔ {html(field.get("right_path", ""))}: {html(outcome_label(field))}</li>'
+        detail = "<ul>" + "".join(f'<li>{html(field.get("left_path", ""))} ↔ {html(field.get("right_path", ""))}: {html(outcome_label(field))} · {html(MODE_LABELS.get(field.get("mode"), field.get("mode", "")))}</li>{partial_explanation(field)}'
                                       for field in evidence) + "</ul>"
     detail += f'<br><a href="{html(link)}">Основания расчёта</a>' if link else ""
     return f'<small>{html(reason)}</small><br><strong>{score:g}%</strong>{detail}' if score is not None else f"<small>{html(reason)}</small>"
 
 
 def _rules(rules):
-    fields = "; ".join(f"{field.left} ↔ {field.right}, {field.mode}, {field.weight:g}%" for field in rules.fields)
+    fields = "; ".join(f"{field.left} ↔ {field.right}, {MODE_LABELS.get(field.mode, field.mode)}, {field.weight:g}%" for field in rules.fields)
     return f"{rules.left_id} → {rules.right_id}. {fields}"
 
 

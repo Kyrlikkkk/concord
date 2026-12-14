@@ -11,7 +11,7 @@ from .__main__ import rows
 from .conflict_form import conflict_select, conflict_value, parse_conflict
 from .rules import Rules
 from .runs import export_run
-from .view_html import html, layout
+from .view_html import comparison_help, html, layout, mode_options
 
 
 def new_page(run, rules, token, error="", form=None, profiles=(), *, add_row=False):
@@ -48,11 +48,9 @@ def new_page(run, rules, token, error="", form=None, profiles=(), *, add_row=Fal
         mode = entry("mode", f.mode if f else "text")
         policy = entry("block_on_conflict", conflict_value(f.block_on_conflict if f else True))
         control = conflict_select("field_block_on_conflict", policy, f"При расхождении · поле {i + 1}")
-        opts = "".join(f'<option value="{m}" {"selected" if m == mode else ""}>{label}</option>'
-                       for m, label in (("text", "Нормализованный текст"), ("exact", "Точное совпадение")))
         field_rows.append(f"""<tr><td><input aria-label="Поле слева" name="field_left" value="{html(entry('left', f.left if f else ''))}"></td>
             <td><input aria-label="Поле справа" name="field_right" value="{html(entry('right', f.right if f else ''))}"></td>
-            <td><select aria-label="Сравнение" name="field_mode">{opts}</select></td>
+            <td><select aria-label="Сравнение" name="field_mode">{mode_options(mode)}</select></td>
             <td><input aria-label="Вес" type="number" min="0" max="100" step="any" name="field_weight" value="{html(entry('weight', f.weight if f else 1))}"></td>
             <td>{control}</td></tr>""")
     message = f'<p role="alert">{html(error)}</p>' if error else ""
@@ -63,7 +61,8 @@ def new_page(run, rules, token, error="", form=None, profiles=(), *, add_row=Fal
         <button type="submit" formaction="/new/suggest">Подобрать поля по двум профилям баз</button>
         <p>Для добавления признака заполните пустую строку. Для исключения очистите оба поля.</p>
         <div class="scroll"><table><thead><tr><th>Поле слева</th><th>Поле справа</th><th>Сравнение</th><th>Вес</th><th>При расхождении</th></tr></thead>
-        <tbody>{''.join(field_rows)}</tbody></table></div><button type="submit" formnovalidate formaction="/new/fields">Добавить строку</button></section><section class="form-group"><h2>Условия решения</h2>
+        <tbody>{''.join(field_rows)}</tbody></table></div><button type="submit" formnovalidate formaction="/new/fields">Добавить строку</button>
+        {comparison_help()}</section><section class="form-group"><h2>Условия решения</h2>
         <div class="new-limits"><label>Нижний порог кандидата, %<input required name="review" type="number" step="any" value="{val('review', rules.review)}"></label>
         <label>Автосовпадение, %<input required name="accept" type="number" step="any" value="{val('accept', rules.accept)}"></label></div></section>
         <button class="primary-action" type="submit">Запустить сопоставление</button></form>""")

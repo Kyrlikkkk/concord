@@ -86,6 +86,11 @@ class SuggestScreenTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "профиль"):
             suggest_page(None, {**self.form, "left_kind": ["snapshot"]}, "csrf")
 
+    def test_suggest_preserves_selected_email_mode(self):
+        page = suggest_page(None, dict(self.form, field_left=["main.entities.contacts.email"],
+                                      field_right=["main.entities.email"], field_mode=["email_domain_swap"]), "csrf")
+        self.assertIn('value="email_domain_swap" selected', page)
+
     def test_no_suggestions_keeps_manual_form_and_source_ids(self):
         with closing(sqlite3.connect(self.folder / "right")) as db:
             db.execute("DELETE FROM entities")

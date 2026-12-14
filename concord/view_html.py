@@ -2,6 +2,37 @@
 from html import escape
 import json
 
+from .typos import PARTIAL_CREDIT
+
+
+MODE_LABELS = {
+    "text": "Нормализованный текст", "exact": "Точное совпадение",
+    "email_domain_swap": "Email · перестановка в домене",
+    "name_typo": "ФИО · опечатка в слове",
+    "name_one_letter": "ФИО · пропуск одной буквы",
+}
+
+
+def mode_options(selected):
+    return "".join(f'<option value="{key}"{" selected" if key == selected else ""}>{label}</option>'
+                   for key, label in MODE_LABELS.items())
+
+
+def comparison_help():
+    return f"""<details class="rule-explanation"><summary>Как сравниваются значения</summary>
+        <p>В точном режиме учитывается каждый символ. Для нормализованного текста и ФИО
+        выравниваются регистр, форма Unicode и пробелы.</p>
+        <p><b>Email.</b> Часть до @ должна совпадать с учётом регистра. В домене допустима
+        одна перестановка соседних букв. Регистр домена и крайние пробелы игнорируются.</p>
+        <p><b>ФИО.</b> Режим «Опечатка в слове» допускает замену, добавление или пропуск одной буквы,
+        а также перестановку двух соседних букв. В коротком варианте слова остаётся
+        минимум три символа. Остальные слова должны совпасть в том же порядке.</p>
+        <p>Точное совпадение имеет приоритет. Опечатка даёт {PARTIAL_CREDIT:.0%} веса поля
+        и допускает автосовпадение. Вклад делится на квадратный корень из наибольшей частоты
+        учтённых значений в любом источнике. При нескольких значениях учитывается один вариант.</p>
+        <p>Пропуск даёт 0 баллов. Для расхождения действует выбранная блокировка.
+        Опечатки проверяются у кандидатов, у которых совпало значение хотя бы одного поля.</p></details>"""
+
 
 LABELS = {"accepted": "Совпадение", "review": "Возможное совпадение", "unmatched": "Без пары"}
 REASONS = {
@@ -28,7 +59,28 @@ def outcome_label(field):
         if field.get("block_on_conflict", True):
             return "Расхождение · блокирует автосовпадение"
         return "Расхождение · допускается правилами"
-    return {"equal": "Совпало", "missing": "Пропуск"}.get(outcome, "Недостаточно данных")
+    return {"equal": "Совпало", "similar": "Близкое написание",
+            "missing": "Пропуск"}.get(outcome, "Недостаточно данных")
+
+
+def partial_explanation(field):
+    detail = field.get("partial_match")
+    if not detail:
+        return ""
+    if field["mode"] == "email_domain_swap":
+        reason = (f'Ящик <code>{html(detail["mailbox"])}</code> совпал. Соседние буквы '
+                  f'переставлены в домене <code>{html(detail["left_domain"])}</code> → '
+                  f'<code>{html(detail["right_domain"])}</code>.')
+    else:
+        words = html(" ".join(detail["matching_words"]))
+        operation = {"insert": "Добавлена буква", "delete": "Пропущена буква",
+                     "replace": "Заменена буква", "swap": "Переставлены соседние буквы"}
+        label = operation.get(detail.get("operation"), "Одно слово отличается на букву")
+        reason = (f'Совпали слова «{words}». {label}: '
+                  f'«{html(detail["left_word"])}» → «{html(detail["right_word"])}».')
+    return (f'<div class="partial-explanation">{reason}<small>'
+            f'{detail["credit"]:.0%} веса · частота {int(detail["frequency"])} · '
+            f'вклад {field["points"]:.2f} из {field["weight"]:g}</small></div>')
 
 
 SECTIONS = {

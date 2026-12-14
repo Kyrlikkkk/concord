@@ -4,14 +4,10 @@
 .rules-grid h2 { font-size: 16px; line-height: 1.35; margin: 0; letter-spacing: -.015em }
 .rule-panel-heading, .rule-identifiers { padding: 18px 20px }
 .rule-panel-heading > small, .rule-identifiers > small, .rule-threshold > small { margin-top: 5px }
-.rule-switch-row, .rule-threshold, .rule-explanation { padding: 13px 20px; border-top: 1px solid var(--line) }
-.rule-switch-row, .rule-threshold label { display: flex; align-items: center; gap: 12px }
-.rule-switch-row { cursor: pointer; overflow-wrap: anywhere }
-.rule-switch-row:hover { background: var(--surface) }
-.rule-switch { flex: none; appearance: none; margin: 0; width: 34px; height: 19px; border: 1px solid #708784; border-radius: 20px; background: #82928f; cursor: pointer }
-.rule-switch::before { content: ""; display: block; width: 13px; height: 13px; margin: 2px; border-radius: 50%; background: white }
-.rule-switch:checked { background: var(--teal); border-color: var(--teal) }
-.rule-switch:checked::before { margin-left: 16px }
+.rule-mode-row, .rule-threshold, .rule-explanation { padding: 13px 20px; border-top: 1px solid var(--line) }
+.rule-mode-row, .rule-threshold label { display: flex; align-items: center; gap: 12px }
+.rule-mode-row { justify-content: space-between; flex-wrap: wrap; overflow-wrap: anywhere }
+.rule-mode-row select { max-width: 100%; padding: 7px; border: 1px solid #adbfbb; border-radius: 5px; background: white; color: inherit; font: inherit }
 .rule-explanation summary { color: var(--teal); cursor: pointer; font-weight: 600; font-size: 12px }
 .rule-explanation p { font-size: 13px; margin: 10px 0 0 }
 .rule-fields { table-layout: fixed; min-width: 440px }
@@ -35,8 +31,4 @@
 .rule-threshold .rule-number { width: 62px }
 @media (max-width: 1050px) {
   .rules-grid { grid-template-columns: minmax(0, 1fr) }
-}
-@media (forced-colors: active) {
-  .rule-switch { appearance: auto }
-  .rule-switch::before { display: none }
 }

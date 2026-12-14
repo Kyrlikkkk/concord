@@ -6,6 +6,8 @@ from pathlib import Path
 import re
 import sqlite3
 
+from .typos import TYPO_RULES
+
 # При изменении отбора или расчёта баллов прежнему снимку нужен свой обработчик.
 # Во второй версии missed содержит все сравнения ниже порога, включая ID с принятой парой.
 VERSION = 2
@@ -13,6 +15,10 @@ ALGORITHM = "blocking-frequency-score-v1"
 
 
 def _algorithm(header):
+    if any(field["mode"] == "name_typo" for field in header["rules"]["fields"]):
+        return "all-shared-values-name-typo-score-v2"
+    if any(field["mode"] in TYPO_RULES for field in header["rules"]["fields"]):
+        return "all-shared-values-typo-score-v1"
     if "block_limit" not in header["rules"]:
         return "all-shared-values-score-v1"
     fields = header["rules"].get("fields", ())

@@ -5,7 +5,7 @@ import json
 
 from .diagnostics import scored_miss
 from .matching import values
-from .view_html import REASONS, badge, html, identifier, layout, outcome_label
+from .view_html import REASONS, badge, html, identifier, layout, outcome_label, partial_explanation
 
 MANUAL_LABELS = {
     "pending": "Без решения",
@@ -88,7 +88,8 @@ def comparison_table(candidates, rules, token):
                 continue
             outcome = f["outcome"]
             rows.append(f'<td><small>{html(f["right_path"])}</small>{observed_values(f["right_values"])}'
-                        f'<span class="review-outcome {html(outcome)}">{outcome_label(f)}</span></td>')
+                        f'<span class="review-outcome {html(outcome)}">{outcome_label(f)}</span>'
+                        f'{partial_explanation(f)}</td>')
         rows.append('</tr>')
     decisions = "".join(decision_cell(c, token) for c in candidates)
     return f"""<section class="review-group"><div class="scroll">
