@@ -249,7 +249,7 @@ def serve(workspace, port):
     progress_js = Path(__file__).with_name("progress.js").read_text(encoding="utf-8")
     token = secrets.token_urlsafe(32)
 
-    def run_in_background(job_id, job, run, form):
+    def run_in_background(job_id, job, run, form, pinned_path):
         try:
             path = create_run(workspace, run, form, on_progress=job.update,
                               on_preflight=lambda estimate: job.update(dict(space_estimate=estimate)))
@@ -263,6 +263,10 @@ def serve(workspace, port):
             job.complete("/runs/" + run_key(path) + "/", (path, snapshot))
         except Exception as exc:
             job.fail(str(exc))
+        finally:
+            if pinned_path is not None:
+                with workspace_lock:
+                    workspace.unpin(pinned_path)
 
     def queue_run(run, form):
         with progress_lock:
@@ -277,12 +281,18 @@ def serve(workspace, port):
                 raise ValueError("Дождитесь завершения активного запуска")
             job_id = secrets.token_urlsafe(18)
             job = ProgressJob()
+            pinned_path = workspace.pin(run)
             progress_jobs[job_id] = job
             job_threads[:] = [thread for thread in job_threads if thread.is_alive()]
-            thread = Thread(target=run_in_background, args=(job_id, job, run, form),
+            thread = Thread(target=run_in_background, args=(job_id, job, run, form, pinned_path),
                             name="concord-run-" + job_id, daemon=False)
             job_threads.append(thread)
-            thread.start()
+            try:
+                thread.start()
+            except BaseException:
+                progress_jobs.pop(job_id, None)
+                workspace.unpin(pinned_path)
+                raise
         return job_id
 
     class Handler(BaseHTTPRequestHandler):

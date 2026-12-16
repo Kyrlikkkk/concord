@@ -52,6 +52,7 @@ class Workspace:
         if not self.folder.is_dir():
             raise ValueError("Выберите каталог рабочего пространства")
         self.opened = {}
+        self.pinned = {}
         self.files = {}
         self.entries = {}
         self.verified = {}
@@ -91,10 +92,30 @@ class Workspace:
         if path not in self.opened:
             new = OpenRun(path, self.verified.pop(path, None))
             if len(self.opened) >= 3:
-                old = next(p for p in self.opened if p != self.initial)
-                self.opened.pop(old).resources.close()
+                old = next((p for p in self.opened
+                            if p != self.initial and not self.pinned.get(p)), None)
+                if old is not None:
+                    self.opened.pop(old).resources.close()
             self.opened[path] = new
         return self.opened[path]
+
+    def pin(self, run):
+        """Keep a run's open databases alive while a background task reads them."""
+        if run.path is None:
+            return None
+        path = Path(run.path).resolve()
+        self.pinned[path] = self.pinned.get(path, 0) + 1
+        return path
+
+    def unpin(self, path):
+        if path is None:
+            return
+        path = Path(path).resolve()
+        count = self.pinned.get(path, 0)
+        if count <= 1:
+            self.pinned.pop(path, None)
+        else:
+            self.pinned[path] = count - 1
 
     def listing(self):
         paths = {self.initial} if self.initial else set()

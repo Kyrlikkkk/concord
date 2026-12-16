@@ -43,11 +43,15 @@ if (progressPanel) {
 document.querySelectorAll("form").forEach((form) => {
   if (!form.action.match(/\/new$/)) return;
   form.addEventListener("submit", async (event) => {
+    const submitAction = event.submitter?.formAction || form.action;
+    const targetPath = new URL(submitAction, window.location.href).pathname;
+    const formPath = new URL(form.action, window.location.href).pathname;
+    if (targetPath !== formPath) return;
     event.preventDefault();
     const submit = form.querySelector("button.primary-action");
     if (submit) submit.disabled = true;
     try {
-      const response = await fetch(form.action, {
+      const response = await fetch(submitAction, {
         method: "POST",
         headers: {"X-Concord-Async": "1"},
         body: new URLSearchParams(new FormData(form))

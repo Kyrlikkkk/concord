@@ -79,6 +79,12 @@ class ProgressTests(unittest.TestCase):
             self.assertEqual(finished["state"], "completed")
             self.assertNotIn('http-equiv="refresh"', progress_page("job_1234567890123456789012", finished))
 
+    def test_submit_interceptor_respects_button_formaction(self):
+        script = Path(__file__).resolve().parents[1].joinpath("concord", "progress.js").read_text()
+        self.assertIn("event.submitter?.formAction || form.action", script)
+        self.assertIn("if (targetPath !== formPath) return;", script)
+        self.assertIn("fetch(submitAction", script)
+
     def test_browser_launch_refresh_poll_and_open_result(self):
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as folder:

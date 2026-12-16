@@ -104,6 +104,22 @@ class WorkspaceTests(unittest.TestCase):
             with closing(Workspace(initial, root)) as ws:
                 self.assertEqual(ws.by_key(run_key(path)).counts["review"], 1)
 
+    def test_pinned_run_is_not_evicted_while_other_runs_open(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            paths = [root / f"run-{number}.jsonl" for number in range(4)]
+            for path in paths:
+                self.write_result(path)
+            with closing(Workspace(paths[0], root)) as ws:
+                pinned_run = ws.open(paths[1])
+                ws.open(paths[2])
+                pin = ws.pin(pinned_run)
+                ws.open(paths[3])
+                self.assertIn(paths[1].resolve(), ws.opened)
+                self.assertNotIn(paths[2].resolve(), ws.opened)
+                self.assertEqual(pinned_run.db.execute("SELECT COUNT(*) FROM result").fetchone()[0], 1)
+                ws.unpin(pin)
+
     def test_historical_forms_links_and_stylesheets(self):
         body = '<a href="/rules">R</a><form action="/decision"><button formaction="/new/suggest">S</button></form>'
         body += '<a href="/runs/other/">H</a><link href="/style.css">'
