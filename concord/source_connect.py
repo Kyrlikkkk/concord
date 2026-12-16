@@ -202,7 +202,9 @@ def inspect_page(form, token, workspace_folder=None):
         saved = False
         if intent == "save":
             same = (schema, selected) == (profile.schema, profile.table)
-            profile = replace(profile, schema=schema, table=selected, routes=profile.routes if same else {})
+            profile = replace(profile, schema=schema, table=selected,
+                              routes=profile.routes if same else {},
+                              relations=profile.relations if same else [])
             path = persist_profile(profile, workspace_folder, val(form, "ticket"))
             saved = True
     except (ValueError, OSError, RuntimeError) as exc:

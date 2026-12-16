@@ -44,13 +44,17 @@ def catalog(conn, schema, table_names=None):
     return {"schema": schema, "tables": tables}
 
 
-def projection(conn, profile, id_path, field_paths):
+def _queries(conn, profile, id_path, field_paths):
     if not profile.table or not profile.schema:
         raise ValueError("Для запуска укажите schema и table в профиле источника")
-    names = None if profile.routes else [profile.table]
+    names = None if profile.routes or profile.relations else [profile.table]
     schema = catalog(conn, profile.schema, table_names=names)
     tables = {t["table"]: t for t in schema["tables"]}
-    for paths, query in projection_queries(profile, tables, id_path, field_paths):
+    return projection_queries(profile, tables, id_path, field_paths)
+
+
+def projection(conn, profile, id_path, field_paths):
+    for paths, query in _queries(conn, profile, id_path, field_paths):
         with conn.execute(query.execution_options(yield_per=1000)) as result:
             for row in result:
                 key = row[0]
@@ -64,13 +68,8 @@ def projection(conn, profile, id_path, field_paths):
 def projection_count(conn, profile, id_path, field_paths):
     """Count projected rows without transferring their values to the client."""
     sa = sqlalchemy()
-    if not profile.table or not profile.schema:
-        raise ValueError("Для запуска укажите schema и table в профиле источника")
-    names = None if profile.routes else [profile.table]
-    schema = catalog(conn, profile.schema, table_names=names)
-    tables = {t["table"]: t for t in schema["tables"]}
     total = 0
-    for _, query in projection_queries(profile, tables, id_path, field_paths):
+    for _, query in _queries(conn, profile, id_path, field_paths):
         count_query = sa.select(sa.func.count()).select_from(query.order_by(None).subquery())
         total += conn.execute(count_query).scalar_one()
     return total

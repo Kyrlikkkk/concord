@@ -1,5 +1,5 @@
 from contextlib import closing
-from dataclasses import replace
+from dataclasses import asdict, replace
 import importlib.util
 import json
 from pathlib import Path
@@ -14,7 +14,7 @@ from concord.rules import Rules
 
 from concord.sources.adapters import connect
 from concord.sources.profile import Profile
-from concord.sources.reader import catalog, projection
+from concord.sources.reader import catalog, projection, projection_count
 
 
 @unittest.skipUnless(importlib.util.find_spec("sqlalchemy"), "Нужны requirements-db.txt")
@@ -85,6 +85,107 @@ class SourceTests(unittest.TestCase):
         copied_id = replace(profile, routes={path: {"via": route[:1], "column": "person"}})
         with connect(copied_id) as conn, self.assertRaisesRegex(ValueError, "повторяет выбранный"):
             list(projection(conn, copied_id, rules.left_id, [path]))
+
+    def test_profile_relation_without_foreign_key_reads_multiple_values(self):
+        with closing(sqlite3.connect(self.path / "base.db")) as db:
+            db.executescript("""
+                UPDATE people SET part=1, code='A' WHERE key='001';
+                INSERT INTO people(key, part, code) VALUES ('002', 2, 'B');
+                CREATE TABLE contacts (
+                    owner_part int, owner_code text, email text, phone text
+                );
+                INSERT INTO contacts VALUES
+                    (1, 'A', 'person@example.test', '111'),
+                    (1, 'A', 'person@example.test', '111'),
+                    (1, 'A', 'person@example.test', '222');
+            """)
+
+        id_path = "main.people.key"
+        email_path = "main.people.contacts.email"
+        phone_path = "main.people.contacts.phone"
+        hop = {"table": "contacts", "from": ["part", "code"],
+               "to": ["owner_part", "owner_code"]}
+        routes = {
+            email_path: {"via": [hop], "column": "email"},
+            phone_path: {"via": [hop], "column": "phone"},
+        }
+        relations = [{
+            "from_table": "people", "from": ["part", "code"],
+            "to_table": "contacts", "to": ["owner_part", "owner_code"],
+        }]
+        self.profile_path.write_text(json.dumps({
+            **self.config, "routes": routes, "relations": relations,
+        }))
+        profile = Profile.load(self.profile_path)
+        saved = self.path / "saved-profile.json"
+        saved.write_text(json.dumps({key: value for key, value in asdict(profile).items() if value is not None}), encoding="utf-8")
+        reopened = Profile.load(saved)
+        self.assertEqual(reopened.routes, routes)
+        self.assertEqual(reopened.relations, relations)
+
+        with connect(reopened) as conn:
+            rows = list(projection(conn, reopened, id_path, [email_path, phone_path]))
+            self.assertEqual(projection_count(conn, reopened, id_path, [email_path, phone_path]), len(rows))
+            values = {}
+            for row in rows:
+                item = values.setdefault(row[id_path], {"email": set(), "phone": set()})
+                if email_path in row:
+                    item["email"].add(row[email_path])
+                if phone_path in row:
+                    item["phone"].add(row[phone_path])
+            self.assertEqual(values["001"], {
+                "email": {"person@example.test"}, "phone": {"111", "222"},
+            })
+            self.assertEqual(values["002"], {"email": set(), "phone": set()})
+
+            rules = Rules.parse(dict(left_id=id_path, right_id="id", fields=[
+                dict(left=email_path, right="email", mode="exact", weight=50),
+                dict(left=phone_path, right="phone", mode="exact", weight=50),
+            ]))
+            result = list(match(
+                projection(conn, reopened, id_path, [email_path, phone_path]),
+                [{"id": 9, "email": "person@example.test", "phone": ["111", "222"]}],
+                rules,
+            ))
+        self.assertIn(("001", 9, "accepted"),
+                      [(row["left_id"], row["right_id"], row["status"])
+                       for row in result])
+        self.assertTrue(any(row["left_id"] == "002" and row["right_id"] is None
+                            for row in result))
+
+    def test_count_with_profile_relation_and_only_direct_fields(self):
+        with closing(sqlite3.connect(self.path / "base.db")) as db:
+            db.execute("CREATE TABLE contacts (owner text, phone text)")
+        relation = {"from_table": "people", "from": ["key"],
+                    "to_table": "contacts", "to": ["owner"]}
+        profile = replace(self.profile, relations=[relation])
+        with connect(profile) as conn:
+            args = (conn, profile, "main.people.key", ["main.people.full name"])
+            self.assertEqual(projection_count(*args), len(list(projection(*args))))
+
+    def test_profile_rejects_malformed_or_stale_manual_relation(self):
+        mismatch = {
+            "from_table": "people", "from": ["part", "code"],
+            "to_table": "contacts", "to": ["owner_part"],
+        }
+        self.profile_path.write_text(json.dumps({
+            **self.config, "relations": [mismatch],
+        }))
+        with self.assertRaisesRegex(ValueError, "число колонок"):
+            Profile.load(self.profile_path)
+
+        with closing(sqlite3.connect(self.path / "base.db")) as db:
+            db.execute("CREATE TABLE contacts (owner_part int, owner_code text, email text)")
+        stale = {
+            "from_table": "people", "from": ["missing"],
+            "to_table": "contacts", "to": ["owner_part"],
+        }
+        self.profile_path.write_text(json.dumps({
+            **self.config, "relations": [stale],
+        }))
+        profile = Profile.load(self.profile_path)
+        with connect(profile) as conn, self.assertRaisesRegex(ValueError, "нет колонки missing"):
+            list(projection(conn, profile, "main.people.key", []))
 
     def test_unverified_relation_rejected(self):
         route = {"via": [{"table": "parent", "from": ["part"], "to": ["first"]}], "column": "second"}
