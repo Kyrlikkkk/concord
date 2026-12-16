@@ -19,6 +19,7 @@ from pathlib import Path
 
 FORMAT_VERSION = 1
 ACCEPTED = "accepted"
+PAIR_STATUSES = {"accepted", "review", "below_threshold"}
 
 
 def sha256(path):
@@ -67,6 +68,9 @@ def load_predictions(path):
         pair = row["left_id"], row["right_id"]
         if not all(pair) or not row["status"] or pair in predictions:
             raise ValueError(f"{path}: пустая или повторная запись результата {pair}")
+        if row["status"] not in PAIR_STATUSES:
+            raise ValueError(f"{path}: неизвестный статус пары {row['status']!r}; "
+                             f"допустимы {', '.join(sorted(PAIR_STATUSES))}")
         predictions[pair] = row["status"]
     return predictions
 
@@ -88,7 +92,7 @@ def score(truth, predictions, group_ids):
                 false_negative=positives - tp,
                 precision=dict(numerator=tp, denominator=tp + fp, value=ratio(tp, tp + fp)),
                 recall=dict(numerator=tp, denominator=positives, value=ratio(tp, positives)),
-                left_entities=len(memberships))
+                group_entities=len(group_ids), evaluated_left_entities=len(memberships))
 
 
 def program_version(root):
@@ -97,6 +101,15 @@ def program_version(root):
                                   check=True, capture_output=True, text=True).stdout.strip()
         patch = subprocess.run(["git", "-C", str(root), "diff", "HEAD", "--binary"],
                                check=True, capture_output=True).stdout
+        untracked = subprocess.run(["git", "-C", str(root), "ls-files", "--others",
+                                    "--exclude-standard", "-z"],
+                                   check=True, capture_output=True).stdout
+        patch = bytearray(patch)
+        for raw_path in sorted(filter(None, untracked.split(b"\0"))):
+            path = Path(root) / raw_path.decode("utf-8", errors="surrogateescape")
+            patch.extend(b"\0untracked\0" + raw_path + b"\0")
+            patch.extend(path.read_bytes())
+        patch = bytes(patch)
         dirty = bool(subprocess.run(["git", "-C", str(root), "status", "--porcelain"],
                                     check=True, capture_output=True).stdout)
     except (OSError, subprocess.CalledProcessError):
@@ -121,7 +134,7 @@ def evaluate_manifest(manifest_path):
     names = set()
     for dataset in datasets:
         name = dataset.get("name")
-        if not name or name in names:
+        if not name or name == "manifest" or name in names:
             raise ValueError(f"Пустое или повторное имя набора: {name!r}")
         names.add(name)
         definitions = dataset.get("group_definitions", {})
@@ -154,6 +167,9 @@ def evaluate_manifest(manifest_path):
                 raise ValueError(f"{name}: пустое или повторное имя конфигурации {config_name!r}")
             if config_name in {"data", "truth", "groups"}:
                 raise ValueError(f"{name}: имя конфигурации зарезервировано: {config_name}")
+            rules = config.get("rules")
+            if not isinstance(rules, dict) or not rules:
+                raise ValueError(f"{name}/{config_name}: в манифесте нужен непустой объект rules")
             config_names.add(config_name)
             predictions_path = (manifest_path.parent / config["predictions"]).resolve()
             predictions = load_predictions(predictions_path)
@@ -163,7 +179,7 @@ def evaluate_manifest(manifest_path):
             overall_ids = {left for left, _ in truth} | {
                 left for (left, _), status in predictions.items() if status == ACCEPTED
             }
-            run_reports.append(dict(name=config_name, rules=config.get("rules"),
+            run_reports.append(dict(name=config_name, rules=rules,
                                     overall=score(truth, predictions, overall_ids),
                                     groups=by_group,
                                     predictions=len(predictions),
@@ -172,7 +188,7 @@ def evaluate_manifest(manifest_path):
                                     truth_pairs_without_result=len(truth - predictions.keys())))
         report_sets.append(dict(name=name, version=dataset.get("version"),
                                 group_definitions=definitions,
-                                truth_pairs=len(truth), left_entities=len(links_by_left),
+                                truth_pairs=len(truth), left_entities_with_truth=len(links_by_left),
                                 duplicate_left_entities=len(duplicate_ids),
                                 group_intersections={a: {b: len(ga & gb) for b, gb in sorted(groups.items())}
                                                      for a, ga in sorted(groups.items())},

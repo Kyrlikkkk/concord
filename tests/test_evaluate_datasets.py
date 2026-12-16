@@ -17,6 +17,7 @@ class DatasetEvaluationTests(unittest.TestCase):
         ])
         self._csv("groups.csv", ["left_id", "group"], [
             ["L1", "missing_email"], ["L2", "missing_email"],
+            ["L4", "missing_email"],
             ["L1", "common_name"], ["L3", "common_name"],
             ["L1", "duplicate_left_id"],
         ])
@@ -77,6 +78,8 @@ class DatasetEvaluationTests(unittest.TestCase):
         self.assertEqual(strict["overall"]["recall"],
                          {"numerator": 2, "denominator": 4, "value": 0.5})
         self.assertEqual(strict["groups"]["missing_email"]["positive_pairs"], 3)
+        self.assertEqual(strict["groups"]["missing_email"]["group_entities"], 3)
+        self.assertEqual(strict["groups"]["missing_email"]["evaluated_left_entities"], 2)
         self.assertEqual(len(first["inputs"]["set-alpha"]["truth"]["sha256"]), 64)
         self.assertEqual(len(first["inputs"]["set-alpha"]["data"]["sha256"]), 64)
         self.assertIn("duplicate_left_id", dataset["group_definitions"])
@@ -85,6 +88,11 @@ class DatasetEvaluationTests(unittest.TestCase):
     def test_duplicate_truth_pairs_are_rejected(self):
         self._csv("truth.csv", ["left_id", "right_id"], [["L1", "R1"], ["L1", "R1"]])
         with self.assertRaisesRegex(ValueError, "повторная истинная пара"):
+            evaluate_manifest(self.root / "manifest.json")
+
+    def test_unknown_prediction_status_is_rejected(self):
+        self._csv("rules-a.csv", ["left_id", "right_id", "status"], [["L1", "R1", "accepte"]])
+        with self.assertRaisesRegex(ValueError, "неизвестный статус"):
             evaluate_manifest(self.root / "manifest.json")
 
 
