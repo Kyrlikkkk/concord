@@ -10,7 +10,8 @@ from uuid import UUID, uuid4
 from .sources.adapters import ADAPTERS, connect
 from .sources.profile import Profile
 from .sources.reader import catalog
-from .view_html import html, layout
+from .view_html import form_value as val, html, layout, options
+from .relation_screen import RELATION_ACTIONS, edit_relation, relation_picker
 from .wizard_state import carried_inputs
 
 
@@ -49,17 +50,7 @@ def live_tables(tables, focus):
     return "".join(blocks) or '<p class="src-empty">В этой схеме нет доступных таблиц.</p>'
 
 
-def val(form, key, default=""):
-    values = form.get(key, [default])
-    return values[0] if len(values) == 1 else default
-
-
-def options(values, current):
-    return "".join(f'<option value="{html(k)}" {"selected" if k == current else ""}>{html(v)}</option>'
-                   for k, v in values)
-
-
-def connection_form(form, token, schemas=(), tables=(), *, workspace=False):
+def connection_form(form, token, schemas=(), tables=(), *, workspace=False, relations=()):
     mode = val(form, "mode", "profile" if "profile" in form else "direct")
     side = val(form, "side", "left")
     draft = carried_inputs(form)
@@ -98,6 +89,7 @@ def connection_form(form, token, schemas=(), tables=(), *, workspace=False):
     if workspace and tables:
         save = f"""<input type="hidden" name="ticket" value="{uuid4().hex}">
             <button class="primary-action" type="submit" name="intent" value="save">Сохранить профиль для сопоставления</button>"""
+        save += relation_picker(tables, relations, val(form, "table"))
     side_control = (f'<strong>{html(SIDES.get(side, ""))}</strong><input type="hidden" name="side" value="{html(side)}">'
                     if draft else f'<label>Сторона сопоставления<select name="side">{options(SIDES.items(), side)}</select></label>')
     return f"""<div class="tabs">{''.join(links)}</div><form class="src-form" method="post" action="/sources/connect">
@@ -109,8 +101,8 @@ def connection_form(form, token, schemas=(), tables=(), *, workspace=False):
         <button class="src-check" type="submit" name="intent" value="inspect">Проверить подключение</button>{save}</form>"""
 
 
-def page(form, token, result="", schemas=(), tables=(), *, workspace=False):
-    fields = connection_form(form, token, schemas, tables, workspace=workspace)
+def page(form, token, result="", schemas=(), tables=(), *, workspace=False, relations=()):
+    fields = connection_form(form, token, schemas, tables, workspace=workspace, relations=relations)
     draft = carried_inputs(form)
     back = (f'<form action="/new/return" method="post"><input type="hidden" name="token" value="{html(token)}">'
             f'{draft}<button class="src-check">← Вернуться в мастер</button></form>'
@@ -177,13 +169,14 @@ def persist_profile(profile, workspace_folder, ticket):
 def inspect_page(form, token, workspace_folder=None):
     schemas = []
     tables = []
+    relations = []
     form = dict(form)
     if val(form, "intent") == "mode":
         return connect_page(form, token)
     try:
         side = val(form, "side", "left")
         intent = val(form, "intent", "inspect")
-        if side not in SIDES or intent not in ("inspect", "save"):
+        if side not in SIDES or intent not in ("inspect", "save", *RELATION_ACTIONS):
             raise ValueError("Проверьте параметры подключения")
         profile, path = read_profile(form)
         password = val(form, "password") or os.environ.get(f"CONCORD_{side.upper()}_PASSWORD")
@@ -191,22 +184,32 @@ def inspect_page(form, token, workspace_folder=None):
             schemas = catalog(conn, None)["schemas"]
             schema = val(form, "schema").strip() or profile.schema or conn.dialect.default_schema_name
             tables = catalog(conn, schema)["tables"] if schema else []
-        form["schema"] = [schema or ""]
-        selected = val(form, "table") or (profile.table if schema == profile.schema else None)
-        names = [t["table"] for t in tables]
-        if selected and selected not in names or (intent == "save" and not selected):
-            raise ValueError("Выберите таблицу из проверенной схемы")
-        if not selected:
-            selected = names[0] if names else ""
-        form["table"] = [selected]
-        saved = False
-        if intent == "save":
+            form["schema"] = [schema or ""]
+            selected = val(form, "table") or (profile.table if schema == profile.schema else None)
+            names = [t["table"] for t in tables]
+            if selected and selected not in names or (intent != "inspect" and not selected):
+                raise ValueError("Выберите таблицу из проверенной схемы")
+            if not selected:
+                selected = names[0] if names else ""
+            form["table"] = [selected]
             same = (schema, selected) == (profile.schema, profile.table)
-            profile = replace(profile, schema=schema, table=selected,
-                              routes=profile.routes if same else {},
-                              relations=profile.relations if same else [])
+            if same:
+                relations = profile.relations
+            if intent == "save" or intent in RELATION_ACTIONS:
+                profile = replace(profile, schema=schema, table=selected,
+                                  routes=profile.routes if same else {}, relations=relations)
+            if intent in RELATION_ACTIONS:
+                if workspace_folder is None:
+                    raise ValueError("Для настройки связи откройте рабочее пространство")
+                result = edit_relation(conn, profile, tables, form, token)
+                if isinstance(result, str):
+                    return result
+                profile = result
+                relations = profile.relations
+        saved = intent in ("save", "confirm_relation")
+        if saved:
             path = persist_profile(profile, workspace_folder, val(form, "ticket"))
-            saved = True
+            form.update(mode=["profile"], profile=[str(path)])
     except (ValueError, OSError, RuntimeError) as exc:
         result = f'<div class="src-error" role="alert"><strong>Не удалось завершить действие</strong><p>{html(exc)}</p></div>'
     else:
@@ -217,6 +220,8 @@ def inspect_page(form, token, workspace_folder=None):
             ids = [(prefix + col["name"], col["name"]) for col in table["columns"]]
             primary = table["primary_key"]
             default = prefix + primary[0] if len(primary) == 1 else ""
+            if intent == "confirm_relation":
+                default = prefix + val(form, "relation_id")
             draft = carried_inputs(form)
             route = "/new/return" if draft else "/new"
             method = "post" if draft else "get"
@@ -227,10 +232,15 @@ def inspect_page(form, token, workspace_folder=None):
                 <option value="">Выберите поле ID</option>{options(ids, default)}</select></label>
                 <button class="primary-action" type="submit">Использовать в сопоставлении</button></form>"""
         status = "Профиль сохранён" if saved else "Подключение проверено"
+        links = "".join(f'<small class="src-route">{html(r["from_table"])} ({html(", ".join(r["from"]))}) → '
+                        f'{html(r["to_table"])} ({html(", ".join(r["to"]))})</small>' for r in relations)
+        if links:
+            links = f'<div class="src-relations"><strong>Связи профиля</strong>{links}</div>'
         kind = DRIVERS.get(profile.driver, (profile.driver, ""))[0]
         name = Path(profile.database).name if profile.driver == "sqlite" else profile.database
         result = f"""<section class="src-inspect"><div class="src-title"><div><small>{status}</small>
             <h2>{html(name)}</h2></div></div><dl class="src-facts"><div><dt>Тип</dt><dd>{html(kind)}</dd></div>
             <div><dt>Схема</dt><dd>{html(schema or '—')}</dd></div><div><dt>Доступ</dt><dd>Только чтение</dd></div></dl>
-            <div class="src-content src-live">{live_tables(tables, selected)}{action}</div></section>"""
-    return page(form, token, result, schemas, tables, workspace=workspace_folder is not None)
+            <div class="src-content src-live">{links}{live_tables(tables, selected)}{action}</div></section>"""
+    return page(form, token, result, schemas, tables, workspace=workspace_folder is not None,
+                relations=relations)

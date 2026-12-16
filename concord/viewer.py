@@ -17,7 +17,7 @@ from .diagnostics import exact_id_keys
 from .workspace import FirstRun, Workspace, run_key
 from .dashboard import history_page, overview_page
 from .new_screen import create_run, new_page
-from .source_screen import sources_page
+from .source_screen import field_route, sources_page
 from .wizard_state import restore_draft, start_connection
 from .rules_screen import edited_rules, rules_page
 from .threshold_screen import threshold_page
@@ -189,7 +189,7 @@ def index_page(db, rules, counts, params, snapshot=None):
         <div>{' &nbsp; '.join(links)}</div></footer></section>""")
 
 
-def detail_page(db, rules, n):
+def detail_page(db, rules, n, header=None):
     record = db.execute("SELECT body FROM result WHERE n=?", (n,)).fetchone()
     if not record:
         return None
@@ -222,8 +222,8 @@ def detail_page(db, rules, n):
             value = f"Учтённое значение: {identifier(used)} · " if used is not None else ""
             basis = f'<small>{value}Вклад {field["points"]:.2f} из {field["weight"]:g}</small>'
         info += f"""<section class="field"><strong>{html(field["left_path"])} ↔ {html(field["right_path"])}</strong>
-            <div class="values"><div><small>Левый источник</small>{variants(field["left_values"])}</div>
-            <div><small>Правый источник</small>{variants(field["right_values"])}</div></div>
+            <div class="values"><div><small>Левый источник</small>{field_route(header or {}, "left", field["left_path"])}{variants(field["left_values"])}</div>
+            <div><small>Правый источник</small>{field_route(header or {}, "right", field["right_path"])}{variants(field["right_values"])}</div></div>
             <small>{outcome_label(field)} · {html(MODE_LABELS[field["mode"]])}</small>{basis}</section>"""
     return layout(info)
 
@@ -379,7 +379,7 @@ def serve(workspace, port):
                     n = int(params.get("n", ["0"])[0])
                     body = (comparison_page(db, rules, n, token, run.snapshot,
                                             int(params["page"][0]) if "page" in params else None) if route == "/compare"
-                            else detail_page(db, rules, n))
+                            else detail_page(db, rules, n, run.header))
                 elif route == "/diagnose":
                     n = int(params.get("n", ["0"])[0])
                     try:

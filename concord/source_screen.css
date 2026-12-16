@@ -48,11 +48,20 @@
 .src-live { padding-top: 16px }
 .src-live .primary-action { display: inline-block; margin-top: 16px }
 .src-config .tabs { margin: 0 0 16px; max-width: 100% }
-.src-server { border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px }
-.src-server legend { font-weight: 600; font-size: 13px }
+.src-form fieldset { min-width: 0; border: 1px solid var(--line); border-radius: 6px; padding: 10px 12px }
+.src-form legend { font-weight: 600; font-size: 13px }
 .src-form:has(select[name="driver"] option[value="sqlite"]:checked) .src-server,
 .src-form:has(select[name="driver"] option:not([value="sqlite"]):checked) .sqlite-hint { display: none }
 .src-config .tabs button { color: #485a58; padding: 8px 11px; font: inherit; font-size: 12px; font-weight: 600; background: transparent; border: 0; border-radius: 4px; cursor: pointer }
 .src-config .tabs button.selected { background: white }
-.src-server > div { display: grid; gap: 10px; margin-top: 12px }
+.src-server > div, .src-editor .src-pair { display: grid; gap: 10px; margin-top: 12px }
 .src-form .src-check { background: white; font: inherit; font-weight: 600 }
+.src-link, .src-editor .src-config { display: grid; gap: 14px; min-width: 0 }
+.src-editor fieldset, .src-editor label { min-width: 0; overflow-wrap: anywhere }
+.src-editor .src-pair { grid-template-columns: repeat(auto-fit, minmax(min(155px, 100%), 1fr)); align-items: end }
+.src-pair + .src-pair { border-top: 1px solid var(--line); padding-top: 12px }
+.src-editor fieldset .src-actions { margin-top: 12px }
+.src-editor .src-actions { display: flex; flex-wrap: wrap; gap: 8px }
+.src-editor details { margin: 16px 0; color: var(--muted) }
+.src-editor summary { cursor: pointer; font-weight: 600 }
+.src-editor .src-route, .src-relations { overflow-wrap: anywhere; margin-bottom: 16px }

@@ -22,6 +22,33 @@ def source_labels(info, side):
     return name or SIDES[side], driver, symbol
 
 
+def route_description(table, spec):
+    links = []
+    if isinstance(spec, dict) and isinstance(spec.get("via"), list):
+        for step in spec["via"]:
+            if not isinstance(step, dict):
+                break
+            target = step.get("table")
+            keys, targets = step.get("from"), step.get("to")
+            if not target or not isinstance(keys, list) or not isinstance(targets, list):
+                break
+            links.append(f'{table} ({", ".join(map(str, keys))}) → {target} ({", ".join(map(str, targets))})')
+            table = target
+    return table, " → ".join(links)
+
+
+def field_route(header, side, path):
+    info = source_info(header, side)
+    routes = info.get("routes")
+    if not isinstance(routes, dict) or path not in routes:
+        return ""
+    table, route = route_description(info.get("table"), routes[path])
+    if not route:
+        return ""
+    column = routes[path].get("column")
+    return f'<small class="src-route">{html(route)} → {html(table)}.{html(column)}</small>'
+
+
 def table_groups(rules, side, info):
     """Показываем только таблицы и связи, сохранённые с расчётом."""
     groups = defaultdict(list)
@@ -34,21 +61,9 @@ def table_groups(rules, side, info):
     for field in rules.fields:
         path = getattr(field, side)
         spec = routes.get(path) if isinstance(routes, dict) else None
-        table = root
-        column = path.removeprefix(prefix)
-        links = []
-        if isinstance(spec, dict) and isinstance(spec.get("via"), list):
-            for step in spec["via"]:
-                if not isinstance(step, dict):
-                    break
-                target = step.get("table")
-                keys, targets = step.get("from"), step.get("to")
-                if not target or not isinstance(keys, list) or not isinstance(targets, list):
-                    break
-                links.append(f'{table} ({", ".join(map(str, keys))}) → {target} ({", ".join(map(str, targets))})')
-                table = target
-            column = spec.get("column") or column
-        groups[table].append((column, "Признак", " → ".join(links)))
+        table, route = route_description(root, spec)
+        column = (spec.get("column") if route else None) or path.removeprefix(prefix)
+        groups[table].append((column, "Признак", route))
     return groups
 
 
