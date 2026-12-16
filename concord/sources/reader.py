@@ -61,6 +61,21 @@ def projection(conn, profile, id_path, field_paths):
                 yield {id_path: key, **{path: feature(v, path) for path, v in zip(paths, row[1:])}}
 
 
+def projection_count(conn, profile, id_path, field_paths):
+    """Count projected rows without transferring their values to the client."""
+    sa = sqlalchemy()
+    if not profile.table or not profile.schema:
+        raise ValueError("Для запуска укажите schema и table в профиле источника")
+    names = None if profile.routes else [profile.table]
+    schema = catalog(conn, profile.schema, table_names=names)
+    tables = {t["table"]: t for t in schema["tables"]}
+    total = 0
+    for _, query in projection_queries(profile, tables, id_path, field_paths):
+        count_query = sa.select(sa.func.count()).select_from(query.order_by(None).subquery())
+        total += conn.execute(count_query).scalar_one()
+    return total
+
+
 def feature(value, path):
     if value is None or isinstance(value, str):
         return value

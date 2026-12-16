@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
+import errno
 import json
 from pathlib import Path
 import sqlite3
@@ -12,7 +13,7 @@ from unittest.mock import patch
 from concord.matching import match, values
 from concord.rules import Rules
 from concord.run_snapshot import open_snapshot, snapshot_name, SnapshotUnavailable
-from concord.runs import export_run
+from concord.runs import InsufficientSpaceError, export_run
 
 
 class SnapshotTests(unittest.TestCase):
@@ -107,6 +108,43 @@ class SnapshotTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             export_run(self.path, self.left, fail(), self.rules, {})
         self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_low_space_is_rejected_before_temporary_index_creation(self):
+        usage = type("Usage", (), {"free": 1})()
+        with patch("concord.runs.shutil.disk_usage", return_value=usage):
+            with self.assertRaisesRegex(InsufficientSpaceError, "Оценка места приблизительная"):
+                export_run(self.path, self.left, self.right, self.rules, {})
+        self.assertEqual(list(self.root.iterdir()), [])
+
+    def test_preflight_sampling_preserves_all_input_rows(self):
+        left = (dict(id=i, tag="same") for i in range(140))
+        right = (dict(key=i, tag="same") for i in range(140))
+        export_run(self.path, left, right, self.rules, {},
+                   estimated_rows={"left": 140, "right": 140})
+        rows = [json.loads(line) for line in self.path.read_text().splitlines()]
+        self.assertEqual(len(rows) - 1, 280)
+        left_ids = {row["left_id"] for row in rows[1:] if row["left_id"] is not None}
+        self.assertEqual(left_ids, set(range(140)))
+
+    def test_disk_full_during_write_cleans_temporary_output(self):
+        previous = self.root / "previous.jsonl"
+        self.create(previous)
+        before = {path.name for path in self.root.iterdir()}
+        real_write = __import__("concord.runs", fromlist=["write_record"]).write_record
+        calls = 0
+
+        def fail_after_header(stream, data, checksum):
+            nonlocal calls
+            calls += 1
+            if calls == 2:
+                raise OSError(errno.ENOSPC, "No space left on device")
+            return real_write(stream, data, checksum)
+
+        with patch("concord.runs.write_record", side_effect=fail_after_header):
+            with self.assertRaisesRegex(InsufficientSpaceError, "предыдущие запуски не изменены"):
+                export_run(self.path, self.left, self.right, self.rules, {})
+        self.assertFalse(self.path.exists())
+        self.assertEqual({path.name for path in self.root.iterdir()}, before)
 
     def test_concurrent_export_only_publishes_winning_snapshot(self):
         started = Barrier(2)
