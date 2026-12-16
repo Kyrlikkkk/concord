@@ -28,7 +28,7 @@ from .review_export import comparison_csv_chunks, csv_chunks
 from .review_screen import MANUAL_LABELS, comparison_page
 from .comparison_screen import comparison_page as run_comparison_page
 from .view_html import (LABELS, MODE_LABELS, REASONS, badge, html, identifier, layout,
-                        outcome_label, partial_explanation, variants)
+                        candidate_basis_html, outcome_label, partial_explanation, variants)
 
 PAGE_SIZE = 20
 
@@ -214,6 +214,7 @@ def detail_page(db, rules, n):
         info += f'<p>Ближайшая проверенная запись справа: {identifier(comparison["right_id"])}</p>'
     if "score" in comparison:
         info += f'<p>Сходство {comparison["score"]:g}%. Нижний порог кандидата — {rules.review:g}%, порог автосовпадения — {rules.accept:g}%.</p>'
+    info += candidate_basis_html(comparison.get("candidate_basis", []))
     for field in comparison.get("evidence", []):
         basis = partial_explanation(field)
         if not basis:

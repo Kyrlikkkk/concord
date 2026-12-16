@@ -31,7 +31,9 @@ def comparison_help():
         и допускает автосовпадение. Вклад делится на квадратный корень из наибольшей частоты
         учтённых значений в любом источнике. При нескольких значениях учитывается один вариант.</p>
         <p>Пропуск даёт 0 баллов. Для расхождения действует выбранная блокировка.
-        Опечатки проверяются у кандидатов, у которых совпало значение хотя бы одного поля.</p></details>"""
+        Для режимов ФИО кандидат также может попасть в оценку по совпавшему слову,
+        если его частота не выше лимита <code>name_part_limit</code> (по умолчанию 1000).
+        Основание отбора показывается в разборе пары.</p></details>"""
 
 
 LABELS = {"accepted": "Совпадение", "review": "Возможное совпадение", "unmatched": "Без пары"}
@@ -40,7 +42,7 @@ REASONS = {
     "review_threshold": "Балл достиг нижнего порога кандидата и остаётся ниже порога автосовпадения.",
     "conflict_blocks_acceptance": "Балл достиг порога автосовпадения. Обнаружено расхождение по полю, для которого включена блокировка.",
     "below_review_threshold": "Балл не достиг нижнего порога кандидата.",
-    "no_block_candidate": "Совместных значений, прошедших отбор по частоте, не найдено.",
+    "no_block_candidate": "Совместных значений и частей ФИО, прошедших отбор по частоте, не найдено.",
     "no_retained_pair": "Для этой записи справа ни одна пара не попала в результат.",
 }
 
@@ -81,6 +83,23 @@ def partial_explanation(field):
     return (f'<div class="partial-explanation">{reason}<small>'
             f'{detail["credit"]:.0%} веса · частота {int(detail["frequency"])} · '
             f'вклад {field["points"]:.2f} из {field["weight"]:g}</small></div>')
+
+
+def candidate_basis_html(items):
+    if not items:
+        return ""
+    descriptions = []
+    for item in items:
+        count = "/".join(str(int(n)) for n in item["frequency"])
+        path = f'{html(item["left_path"])} ↔ {html(item["right_path"])}'
+        if item["kind"] == "name_part":
+            descriptions.append(f'{path}: совпала часть ФИО <code>{html(item["left_value"])}</code> '
+                                f'(записей слева / справа {count}, предел {item["frequency_limit"]})')
+        else:
+            descriptions.append(f'{path}: совпало значение <code>{html(item["left_value"])}</code> '
+                                f'(записей слева / справа {count})')
+    return ('<p class="candidate-basis"><strong>Основание отбора:</strong> '
+            + '; '.join(descriptions) + '</p>')
 
 
 SECTIONS = {

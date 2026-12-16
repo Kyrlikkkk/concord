@@ -125,19 +125,36 @@ class TypoComparisonTests(unittest.TestCase):
         self.assertAlmostEqual(rows[1]["evidence"][0]["points"], 70 / sqrt(2))
         self.assertEqual(rows[1]["reason"], "conflict_blocks_acceptance")
 
-    def test_typo_alone_does_not_add_candidates(self):
+    def test_name_typo_part_adds_candidate_but_email_typo_does_not(self):
         for mode, a, b in [("name_one_letter", "Лебедев Виктор", "Леедев Виктор"),
                            ("email_domain_swap", "a@post.test", "a@post.tset")]:
             rows = list(match([dict(id=1, value=a)], [dict(id=7, value=b)], settings(mode)))
             self.assertEqual([r["status"] for r in rows], ["unmatched", "unmatched"])
-            self.assertEqual(rows[0]["reason"], "no_block_candidate")
+            if mode == "name_one_letter":
+                self.assertEqual(rows[0]["reason"], "below_review_threshold")
+                comparison = rows[0]["best_comparison"]
+                self.assertEqual(comparison["evidence"][1]["outcome"], "similar")
+                self.assertIn("виктор", [item["left_value"] for item in comparison["candidate_basis"]
+                                         if item["kind"] == "name_part"])
+            else:
+                self.assertEqual(rows[0]["reason"], "no_block_candidate")
+
+    def test_exact_name_part_paths_deduplicate_the_scored_pair(self):
+        rules = Rules("id", "id", (Field("name", "name", "name_typo", 100),),
+                      review=40, accept=80)
+        rows = list(match([dict(id="L", name="Иван Петров")],
+                          [dict(id="R", name="Иван Петров")], rules))
+        pair, = rows
+        self.assertEqual((pair["left_id"], pair["right_id"], pair["status"]), ("L", "R", "accepted"))
+        self.assertEqual(len([item for item in pair["candidate_basis"] if item["kind"] == "name_part"]), 2)
+        self.assertEqual(len([item for item in pair["candidate_basis"] if item["kind"] == "exact_value"]), 1)
 
     def test_repeat_from_old_snapshot_and_reopen_saved_cards(self):
         with TemporaryDirectory() as directory:
             root = Path(directory).resolve()
             initial = root / "initial.jsonl"
             export_run(initial, [dict(id="001", anchor="A", value="a@post.test")],
-                       [dict(id=7, anchor="A", value="a@post.tset")], settings("exact"), {})
+                       [dict(id=7, anchor="A", value="a@post.tset")], settings("exact", name_part_limit=17), {})
             form = dict(left_id=["id"], right_id=["id"], field_left=["anchor", "value"],
                         field_right=["anchor", "value"], field_mode=["text", "email_domain_swap"],
                         field_weight=["70", "30"], left_kind=["snapshot"], right_kind=["snapshot"],
@@ -154,6 +171,7 @@ class TypoComparisonTests(unittest.TestCase):
                 for path in (path, repeated):
                     run = ws.open(path)
                     self.assertIsNotNone(run.snapshot)
+                    self.assertEqual(run.rules.name_part_limit, 17)
                     self.assertEqual(run.db.execute("SELECT score,eligible FROM pair_score").fetchone(), (85, 1))
                     page = detail_page(run.db, run.rules, 1)
                     for text in ("Сходство 85%", "Близкое написание", "post.tset", "15.00 из 30"):

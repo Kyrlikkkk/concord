@@ -25,6 +25,7 @@ class Rules:
     fields: tuple[Field, ...]
     review: float = 65
     accept: float = 85
+    name_part_limit: int = 1000
 
     @classmethod
     def parse(cls, data):
@@ -60,6 +61,8 @@ class Rules:
             raise ValueError("Пороги должны быть числами")
         if not 0 < rules.review < rules.accept <= 100:
             raise ValueError("Требуется 0 < review < accept <= 100")
+        if type(rules.name_part_limit) is not int or rules.name_part_limit < 1:
+            raise ValueError("Предел частоты частей ФИО должен быть положительным целым числом")
         return rules
 
 

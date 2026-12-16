@@ -115,6 +115,7 @@ def create_run(workspace, run, form):
                    block_on_conflict=parse_conflict(policy))
               for a, b, m, w, policy in zip(*columns) if a.strip() or b.strip()]
     rules = Rules.parse(dict(left_id=get("left_id"), right_id=get("right_id"), fields=fields,
+                             name_part_limit=run.rules.name_part_limit if run else Rules.name_part_limit,
                              review=float(get("review")), accept=float(get("accept"))))
     info = {}
     inputs = []
