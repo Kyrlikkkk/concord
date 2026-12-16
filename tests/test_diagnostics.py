@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from concord import matching
+from concord.diagnostic_screen import explanation
 from concord.diagnostics import explain_pair, search_right
 from concord.rules import Rules
 from concord.run_snapshot import open_snapshot
@@ -115,3 +116,34 @@ class DiagnosticTests(unittest.TestCase):
                                   ("07", "not_candidate")])
                 self.assertGreater(rows[0]["score"], 0)
                 self.assertIsNone(rows[2]["score"])
+
+    def test_name_part_candidate_basis_and_frequency_limit_are_explained(self):
+        rules = Rules.parse(dict(left_id="id", right_id="key", review=60, accept=85,
+                                 fields=[dict(left="name", right="label", mode="name_typo", weight=100)]))
+        with TemporaryDirectory() as directory:
+            result = Path(directory) / "typo.jsonl"
+            export_run(result, [dict(id=1, name="Лебедев Виктор")],
+                       [dict(key=7, label="Леедев Виктор")], rules, {})
+            with result.open(encoding="utf-8") as stream:
+                header = json.loads(next(stream))
+            with closing(open_snapshot(result, header)) as snapshot:
+                data = explain_pair(snapshot, rules, "1", "7")
+                self.assertEqual(data["stage"], "below_threshold")
+                self.assertEqual(data["candidate_basis"][0]["kind"], "name_part")
+                self.assertIn("совпала часть ФИО", explanation(data, rules))
+
+        limited = Rules.parse(dict(left_id="id", right_id="key", name_part_limit=1,
+                                   fields=[dict(left="name", right="label", mode="name_typo", weight=100)]))
+        with TemporaryDirectory() as directory:
+            result = Path(directory) / "limited.jsonl"
+            export_run(result, [dict(id=1, name="Лебедев Виктор")],
+                       [dict(key=7, label="Леедев Виктор"), dict(key=8, label="Иванов Виктор")],
+                       limited, {})
+            with result.open(encoding="utf-8") as stream:
+                header = json.loads(next(stream))
+            with closing(open_snapshot(result, header)) as snapshot:
+                data = explain_pair(snapshot, limited, "1", "7")
+                self.assertEqual(data["stage"], "not_candidate")
+                self.assertEqual(data["fields"][0]["name_parts"],
+                                 [dict(part="виктор", counts=[1, 2], limit=1, eligible=False)])
+                self.assertIn("превышают предел частоты 1", explanation(data, limited))

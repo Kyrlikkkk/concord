@@ -5,7 +5,7 @@ from urllib.parse import urlencode
 from .diagnostics import explain_pair, search_right
 from .matching import values
 from .view_html import (MODE_LABELS, REASONS, badge, html, identifier, layout,
-                        outcome_label, partial_explanation, variants)
+                        candidate_basis_html, outcome_label, partial_explanation, variants)
 
 
 def diagnostic_link(n, query, page, right=None):
@@ -54,6 +54,11 @@ def block_reason(field):
         status = "прошло отбор" if norm in eligible else "превышен предел частоты"
         descriptions.append(f'<div><code>{html(norm)}</code> — {status}'
                             f' (слева {int(counts[0])}, справа {int(counts[1])})</div>')
+    for item in field.get("name_parts", []):
+        status = "часть ФИО включила пару" if item["eligible"] else "превышен предел частоты"
+        descriptions.append(f'<div>Часть ФИО <code>{html(item["part"])}</code> — {status}'
+                            f' (слева {int(item["counts"][0])}, справа {int(item["counts"][1])}; '
+                            f'предел {item["limit"]})</div>')
     if descriptions:
         return "".join(descriptions)
     if not field["left_values"] or not field["right_values"]:
@@ -73,15 +78,20 @@ def explanation(result, rules, *, pair_only=False):
         heading = "Пара не попала в кандидаты"
         if any(f["shared"] for f in result["fields"]):
             reason = "Все общие нормализованные значения превысили предел частоты. Подробное сравнение не запускалось."
+        elif any(result.get("name_part_checks", {}).values()):
+            reason = (f"Общие части ФИО найдены, но превышают предел частоты "
+                      f"{rules.name_part_limit}. Подробное сравнение не запускалось.")
         else:
             reason = "Ни по одному полю не нашлось общего нормализованного значения. Подробное сравнение не запускалось."
+    candidate_summary = (candidate_basis_html(result.get("candidate_basis", []))
+                         if evaluated else "")
     rows = []
     for f in result["fields"]:
         scoring = ""
         if evaluated:
             used = f["used_value"]
-            basis = f' · учтено <code>{html(used)}</code>' if used is not None else ""
-            detail = partial_explanation(f) or f' · вклад {f["points"]:g} из {f["weight"]:g}{basis}'
+            score_basis = f' · учтено <code>{html(used)}</code>' if used is not None else ""
+            detail = partial_explanation(f) or f' · вклад {f["points"]:g} из {f["weight"]:g}{score_basis}'
             scoring = f'<div class="field-result {f["outcome"]}"><b>{outcome_label(f)}</b>{detail}</div>'
         mode = MODE_LABELS[f["mode"]]
         rows.append(f"""<tr><th scope="row">{html(f['left_path'])} ↔ {html(f['right_path'])}<small>{mode}</small></th>
@@ -94,7 +104,7 @@ def explanation(result, rules, *, pair_only=False):
         <b aria-hidden="true">→</b>
         <div><small>Правая запись · {html(rules.right_id)}</small><code>{identifier(result['right_id'])}</code></div>
         {'<span class="badge unmatched">Ниже нижнего порога</span>' if pair_only else badge('unmatched')}</div>
-        <section class="diagnostic-verdict"><h2>{heading}</h2><p>{reason}</p>{progress}</section>
+        <section class="diagnostic-verdict"><h2>{heading}</h2><p>{reason}</p>{candidate_summary}{progress}</section>
         <section class="diagnostic-evidence"><div class="evidence-title"><h2>Сравнение полей</h2></div>
         <div class="scroll" tabindex="0" role="region" aria-label="Сравнение полей">
         <table><thead><tr><th>Признак</th><th>Слева</th><th>Справа</th><th>Основание</th></tr></thead>
