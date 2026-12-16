@@ -12,6 +12,7 @@ from concord.sources.adapters import connect
 from concord.sources.profile import Profile
 from concord.suggestions.ranking import suggest_fields
 from concord.suggestions.sample import sample_fields
+from concord.suggestions.selection import compile_selection, make_draft
 
 
 @unittest.skipUnless(importlib.util.find_spec("sqlalchemy"), "Нужны requirements-db.txt")
@@ -89,6 +90,58 @@ class SuggestionTests(unittest.TestCase):
         self.assertEqual(len({f.path for f in sample.fields}), 2)
         self.assertEqual({f.via[0]["from"][0]: list(f.values) for f in sample.fields},
                          {"owner": ["alpha"], "reviewer": ["beta"]})
+
+    def test_buyer_and_seller_routes_keep_identity_role_and_coverage(self):
+        profile = self.source("deals", "deals", """
+            CREATE TABLE contacts(id integer primary key, email text);
+            CREATE TABLE deals(id integer primary key,
+                buyer_id integer references contacts(id), seller_id integer references contacts(id));
+            INSERT INTO contacts VALUES(1,'buyer@example.test'),(2,'seller@example.test'),
+                (3,'second-buyer@example.test');
+            INSERT INTO deals VALUES(101,1,2),(102,3,null);
+        """)
+        sample = self.sample(profile, "id")
+        by_role = {field.role: field for field in sample.fields if field.name == "email"}
+        buyer = by_role["Покупатель"]
+        seller = by_role["Продавец"]
+        self.assertNotEqual(buyer.path, seller.path)
+        self.assertEqual(buyer.entities, {101, 102})
+        self.assertEqual(seller.entities, {101})
+        self.assertEqual(sample.size - len(buyer.entities), 0)
+        self.assertEqual(sample.size - len(seller.entities), 1)
+        self.assertEqual(set(buyer.values.values()), {"buyer@example.test", "second-buyer@example.test"})
+        self.assertEqual(set(seller.values.values()), {"seller@example.test"})
+
+        draft = make_draft(suggest_fields(sample, self.sample(self.right, "pk")))
+        buyer_row = next(row for row in draft["fields"] if row["left_route"]
+                         and row["left_route"].get("label") == "Покупатель")
+        seller_row = next(row for row in draft["fields"] if row["left_route"]
+                          and row["left_route"].get("label") == "Продавец"
+                          and row["right"] != buyer_row["right"])
+        selected = [dict(buyer_row, enabled=True), dict(seller_row, enabled=True)]
+        _, selected_routes, _ = compile_selection({**draft, "fields": selected})
+        self.assertEqual({route["label"] for route in selected_routes.values()}, {"Покупатель", "Продавец"})
+
+        profile_path = self.root / "deals.json"
+        data = json.loads(profile_path.read_text(encoding="utf-8"))
+        data["routes"] = {field.path: {"column": field.name, "via": field.via, "label": field.role}
+                          for field in (buyer, seller)}
+        profile_path.write_text(json.dumps(data), encoding="utf-8")
+        reopened = Profile.load(profile_path)
+        reopened_fields = {field.role: field for field in self.sample(reopened, "id").fields
+                           if field.name == "email"}
+        self.assertEqual({role: field.path for role, field in reopened_fields.items()},
+                         {"Покупатель": buyer.path, "Продавец": seller.path})
+        self.assertEqual(reopened_fields["Покупатель"].values, buyer.values)
+        self.assertEqual(reopened_fields["Продавец"].values, seller.values)
+
+        data["routes"][buyer.path]["label"] = "Покупатель · основной"
+        profile_path.write_text(json.dumps(data), encoding="utf-8")
+        edited_fields = {field.role: field for field in self.sample(Profile.load(profile_path), "id").fields
+                         if field.name == "email"}
+        self.assertEqual(edited_fields["Покупатель · основной"].path, buyer.path)
+        self.assertEqual(edited_fields["Продавец"].path, seller.path)
+        self.assertEqual(edited_fields["Продавец"].values, seller.values)
 
     def test_incompatible_types_and_empty_source(self):
         source = self.source("s", "measure", """

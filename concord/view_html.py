@@ -51,6 +51,21 @@ def html(value):
     return escape(str(value))
 
 
+def source_role(sources, side, path):
+    info = sources.get(side) if isinstance(sources, dict) else None
+    routes = info.get("routes") if isinstance(info, dict) else None
+    spec = routes.get(path) if isinstance(routes, dict) else None
+    if not isinstance(spec, dict):
+        return None
+    if isinstance(spec.get("label"), str) and spec["label"].strip():
+        return spec["label"]
+    via = spec.get("via")
+    if isinstance(via, list) and via and isinstance(via[0], dict) and isinstance(via[0].get("from"), list):
+        from .sources.relations import role_label
+        return role_label(via[0]["from"])
+    return None
+
+
 def badge(status):
     return f'<span class="badge {status}">● &nbsp;{LABELS[status]}</span>'
 

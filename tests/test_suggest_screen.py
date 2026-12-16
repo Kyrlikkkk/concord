@@ -91,6 +91,22 @@ class SuggestScreenTests(unittest.TestCase):
                                       field_right=["main.entities.email"], field_mode=["email_domain_swap"]), "csrf")
         self.assertIn('value="email_domain_swap" selected', page)
 
+    def test_role_previews_show_separate_examples_and_missing_counts(self):
+        with closing(sqlite3.connect(self.folder / "left")) as db:
+            db.executescript("""DROP TABLE contacts; DROP TABLE entities;
+                CREATE TABLE contacts(id integer primary key, email text);
+                CREATE TABLE entities(id integer primary key,
+                    buyer_id integer references contacts(id), seller_id integer references contacts(id));
+                INSERT INTO contacts VALUES(1,'buyer@example.test'),(2,'seller@example.test'),
+                    (3,'second-buyer@example.test');
+                INSERT INTO entities VALUES(101,1,2),(102,3,null);""")
+        page = suggest_page(None, self.form, "csrf")
+        self.assertIn("Покупатель", page)
+        self.assertIn("Продавец", page)
+        self.assertIn("buyer@example.test", page)
+        self.assertIn("seller@example.test", page)
+        self.assertIn("Без контакта: 1 из 2 записей в выборке", page)
+
     def test_no_suggestions_keeps_manual_form_and_source_ids(self):
         with closing(sqlite3.connect(self.folder / "right")) as db:
             db.execute("DELETE FROM entities")

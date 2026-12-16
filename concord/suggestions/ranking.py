@@ -51,8 +51,9 @@ def summarize(field, size):
     populated = len(field.entities)
     diversity = len(field.values) / sum(field.frequency.values())
     examples = [field.values[v] for v in sorted(field.values)[:3]]
-    preview = dict(path=field.path, column=field.name, type=field.sql_type, via=field.via,
+    preview = dict(path=field.path, column=field.name, type=field.sql_type, via=field.via, role=field.role,
                    examples=examples, sampled_entities=size, populated_entities=populated,
+                   missing_entities=size - populated,
                    distinct_values=len(field.values), max_value_frequency=max(field.frequency.values()),
                    partial=field.clipped)
     return Summary(field, name_tokens(field.name), shape, populated / size, diversity, preview)

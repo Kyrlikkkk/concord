@@ -28,7 +28,7 @@ from .review_export import comparison_csv_chunks, csv_chunks
 from .review_screen import MANUAL_LABELS, comparison_page
 from .comparison_screen import comparison_page as run_comparison_page
 from .view_html import (LABELS, MODE_LABELS, REASONS, badge, html, identifier, layout,
-                        candidate_basis_html, outcome_label, partial_explanation, variants)
+                        candidate_basis_html, outcome_label, partial_explanation, source_role, variants)
 
 PAGE_SIZE = 20
 
@@ -189,7 +189,7 @@ def index_page(db, rules, counts, params, snapshot=None):
         <div>{' &nbsp; '.join(links)}</div></footer></section>""")
 
 
-def detail_page(db, rules, n):
+def detail_page(db, rules, n, header=None):
     record = db.execute("SELECT body FROM result WHERE n=?", (n,)).fetchone()
     if not record:
         return None
@@ -216,12 +216,16 @@ def detail_page(db, rules, n):
         info += f'<p>Сходство {comparison["score"]:g}%. Нижний порог кандидата — {rules.review:g}%, порог автосовпадения — {rules.accept:g}%.</p>'
     info += candidate_basis_html(comparison.get("candidate_basis", []))
     for field in comparison.get("evidence", []):
+        left_role = source_role((header or {}).get("sources", {}), "left", field["left_path"])
+        right_role = source_role((header or {}).get("sources", {}), "right", field["right_path"])
+        roles = "".join(f'<small class="route-role">{html(role)} · {label}</small>'
+                        for role, label in ((left_role, "слева"), (right_role, "справа")) if role)
         basis = partial_explanation(field)
         if not basis:
             used = field["used_value"]
             value = f"Учтённое значение: {identifier(used)} · " if used is not None else ""
             basis = f'<small>{value}Вклад {field["points"]:.2f} из {field["weight"]:g}</small>'
-        info += f"""<section class="field"><strong>{html(field["left_path"])} ↔ {html(field["right_path"])}</strong>
+        info += f"""<section class="field"><strong>{html(field["left_path"])} ↔ {html(field["right_path"])}</strong>{roles}
             <div class="values"><div><small>Левый источник</small>{variants(field["left_values"])}</div>
             <div><small>Правый источник</small>{variants(field["right_values"])}</div></div>
             <small>{outcome_label(field)} · {html(MODE_LABELS[field["mode"]])}</small>{basis}</section>"""
@@ -378,8 +382,9 @@ def serve(workspace, port):
                 elif route in ("/pair", "/compare"):
                     n = int(params.get("n", ["0"])[0])
                     body = (comparison_page(db, rules, n, token, run.snapshot,
-                                            int(params["page"][0]) if "page" in params else None) if route == "/compare"
-                            else detail_page(db, rules, n))
+                                            int(params["page"][0]) if "page" in params else None,
+                                            run.header) if route == "/compare"
+                            else detail_page(db, rules, n, run.header))
                 elif route == "/diagnose":
                     n = int(params.get("n", ["0"])[0])
                     try:

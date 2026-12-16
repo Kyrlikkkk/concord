@@ -1,6 +1,7 @@
 """Построение запросов по подтверждённым внешним ключам в одной схеме."""
 from collections import defaultdict
 from dataclasses import dataclass
+import re
 
 from .adapters import sqlalchemy
 
@@ -10,6 +11,21 @@ class Hop:
     table: str
     source_columns: tuple[str, ...]
     target_columns: tuple[str, ...]
+
+
+def role_label(source_columns):
+    """Derive a readable route role from the root-side join columns."""
+    names = [re.sub(r"(?:_id|_key)$", "", column, flags=re.IGNORECASE).replace("_", " ").strip()
+             for column in source_columns]
+    if not names:
+        return None
+    if all(name.casefold() in {"id", "pk", "key", "uuid"} for name in names):
+        return None
+    if len(names) == 1:
+        common = {"buyer": "Покупатель", "seller": "Продавец"}
+        if names[0].casefold() in common:
+            return common[names[0].casefold()]
+    return "Роль · " + " / ".join(names)
 
 
 def declared_edges(schema, tables):
@@ -26,7 +42,8 @@ def declared_edges(schema, tables):
 
 
 def validate_route_spec(spec):
-    if not isinstance(spec, dict) or set(spec) != {"via", "column"}:
+    if (not isinstance(spec, dict) or set(spec) not in ({"via", "column"}, {"via", "column", "label"})
+            or ("label" in spec and (not isinstance(spec["label"], str) or not spec["label"].strip()))):
         raise ValueError("Связанному полю нужны via и column")
     if not isinstance(spec["via"], list) or not spec["via"]:
         raise ValueError("via должен содержать переходы между таблицами")

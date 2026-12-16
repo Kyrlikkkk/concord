@@ -15,6 +15,8 @@ def make_draft(report):
             row[side + "_route"] = None
             if preview["via"]:
                 row[side + "_route"] = {"column": preview["column"], "via": deepcopy(preview["via"])}
+                if preview.get("role"):
+                    row[side + "_route"]["label"] = preview["role"]
         fields.append(row)
     return {"version": 1, "left_id": report["left"]["id"], "right_id": report["right"]["id"],
             "fields": fields}
@@ -25,7 +27,9 @@ def _name(value):
 
 
 def _check_route(route, context):
-    if not isinstance(route, dict) or set(route) != {"column", "via"} or not _name(route["column"]):
+    if (not isinstance(route, dict) or set(route) not in ({"column", "via"}, {"column", "via", "label"})
+            or not _name(route.get("column"))
+            or ("label" in route and not _name(route["label"]))):
         raise ValueError(f"{context}: нужны имя колонки column и список переходов via")
     if not isinstance(route["via"], list) or not route["via"]:
         raise ValueError(f"{context}: via должен содержать хотя бы один переход")

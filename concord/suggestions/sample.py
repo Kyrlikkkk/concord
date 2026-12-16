@@ -6,7 +6,7 @@ from uuid import UUID
 from ..rules import normalize
 from ..sources.adapters import sqlalchemy
 from ..sources.reader import catalog, feature
-from ..sources.relations import available_edges, projection_queries, resolve_route
+from ..sources.relations import available_edges, projection_queries, resolve_route, role_label
 
 MAX_ROUTES = 24
 MAX_FIELDS = 128
@@ -20,6 +20,7 @@ class SampleField:
     sql_type: str
     family: str
     via: list
+    role: str | None = None
     values: dict = field(default_factory=dict)  # Нормализованное значение → представительный оригинал.
     frequency: Counter = field(default_factory=Counter)
     entities: set = field(default_factory=set)
@@ -57,6 +58,8 @@ def discover(profile, tables, key, depth, warnings):
     prefix = f"{profile.schema}.{profile.table}."
     known = {resolve_route(profile.table, spec, tables, edges): name
              for name, spec in profile.routes.items()}
+    known_roles = {resolve_route(profile.table, spec, tables, edges): spec.get("label")
+                   for spec in profile.routes.values()}
     # Совпадающие названия таблиц в разных ролях (например, buyer и seller)
     # должны по-прежнему обозначать разные маршруты в настройках запуска.
     reserved = {prefix + c["name"] for c in tables[profile.table]["columns"]} | set(profile.routes)
@@ -76,6 +79,7 @@ def discover(profile, tables, key, depth, warnings):
             name = column["name"]
             if name in keys or not column["family"]:
                 continue
+            role = known_roles.get((hops, name)) or (role_label(hops[0].source_columns) if hops else None)
             if len(fields) == MAX_FIELDS:
                 warnings.append(f"Обзор ограничен {MAX_FIELDS} полями.")
                 return fields, routes
@@ -90,8 +94,8 @@ def discover(profile, tables, key, depth, warnings):
                         index += 1
                         path = f"{base} [{index}]"
                 reserved.add(path)
-                routes[path] = {"column": name, "via": via}
-            fields.append(SampleField(path, name, column["type"], column["family"], via))
+                routes[path] = {"column": name, "via": via, **({"label": role} if role else {})}
+            fields.append(SampleField(path, name, column["type"], column["family"], via, role))
     return fields, routes
 
 

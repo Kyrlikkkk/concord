@@ -5,7 +5,7 @@ import json
 
 from .diagnostics import scored_miss
 from .matching import values
-from .view_html import REASONS, badge, html, identifier, layout, outcome_label, partial_explanation
+from .view_html import REASONS, badge, html, identifier, layout, outcome_label, partial_explanation, source_role
 
 MANUAL_LABELS = {
     "pending": "Без решения",
@@ -14,6 +14,11 @@ MANUAL_LABELS = {
     "deferred": "Отложено",
 }
 PAGE_SIZE = 9
+
+
+def route_role_html(sources, side, path):
+    role = source_role(sources, side, path)
+    return f'<small class="route-role">{html(role)}</small>' if role else ""
 
 
 def observed_values(values):
@@ -51,7 +56,8 @@ def decision_cell(candidate, token):
       <button type="submit" name="action" value="deferred">Отложить</button></div></form></td>"""
 
 
-def comparison_table(candidates, rules, token):
+def comparison_table(candidates, rules, token, sources=None):
+    sources = sources or {}
     # Из одного снимка запуска значения левого ID одинаковы для всех его вариантов.
     # Показываем их один раз напротив значений каждой предложенной правой записи.
     heads = []
@@ -63,7 +69,8 @@ def comparison_table(candidates, rules, token):
                      f'<code>{identifier(item["right_id"])}</code></th>')
         if item["status"] == "below_threshold":
             status = '<span class="badge unmatched">● &nbsp;Ниже порога кандидата</span>'
-            points = "".join(f'<div>{html(f["left_path"])}: {f["points"]:g} из {f["weight"]:g}</div>'
+            points = "".join(f'<div>{html(f["left_path"])}{route_role_html(sources, "left", f["left_path"])}: '
+                             f'{f["points"]:g} из {f["weight"]:g}</div>'
                              for f in item["evidence"])
             details = f'<details><summary>Основания расчёта</summary>{points}</details>'
         else:
@@ -81,13 +88,15 @@ def comparison_table(candidates, rules, token):
         if first is None:
             continue
         rows.append(f'<tr><th scope="row"><small>{html(field.left)}</small>'
+                    f'{route_role_html(sources, "left", field.left)}'
                     f'{observed_values(first["left_values"])}</th>')
         for f in comparisons:
             if f is None:
                 rows.append('<td>Нет сравнения</td>')
                 continue
             outcome = f["outcome"]
-            rows.append(f'<td><small>{html(f["right_path"])}</small>{observed_values(f["right_values"])}'
+            rows.append(f'<td><small>{html(f["right_path"])}</small>'
+                        f'{route_role_html(sources, "right", f["right_path"])}{observed_values(f["right_values"])}'
                         f'<span class="review-outcome {html(outcome)}">{outcome_label(f)}</span>'
                         f'{partial_explanation(f)}</td>')
         rows.append('</tr>')
@@ -98,7 +107,7 @@ def comparison_table(candidates, rules, token):
       </div></section>"""
 
 
-def comparison_page(db, rules, n, token, snapshot=None, page=None):
+def comparison_page(db, rules, n, token, snapshot=None, page=None, header=None):
     row = db.execute("SELECT left_key,status FROM result WHERE n=?", (n,)).fetchone()
     if row is None or row[0] is None:
         return None
@@ -139,7 +148,7 @@ def comparison_page(db, rules, n, token, snapshot=None, page=None):
     tables = []
     candidates = iter(records)
     while group := list(islice(candidates, 3)):
-        tables.append(comparison_table(group, rules, token))
+        tables.append(comparison_table(group, rules, token, (header or {}).get("sources", {})))
     links = []
     if page > 1:
         links.append(f'<a href="/compare?n={n}&amp;page={page - 1}">Назад</a>')

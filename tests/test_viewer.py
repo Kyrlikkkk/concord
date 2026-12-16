@@ -56,6 +56,31 @@ class ViewerTests(unittest.TestCase):
         self.assertIn(">Открыть</a>", right)
 
 
+class RouteRoleCardTests(unittest.TestCase):
+    def test_detail_shows_role_for_selected_route(self):
+        from concord.rules import Rules
+
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        db.execute("CREATE TABLE result(n INTEGER PRIMARY KEY,status TEXT,left_key TEXT,body TEXT)")
+        rules = Rules.parse({"left_id": "main.deals.id", "right_id": "main.accounts.id", "fields": [
+            {"left": "main.deals.contacts.email", "right": "main.accounts.email", "mode": "text", "weight": 80}
+        ]})
+        path = "main.deals.contacts.email"
+        evidence = {"left_path": path, "right_path": "main.accounts.email", "used_value": "buyer@example.test",
+                    "points": 80, "weight": 80, "outcome": "equal", "mode": "text",
+                    "block_on_conflict": True, "left_values": {}, "right_values": {}}
+        item = {"left_id": 1, "right_id": 2, "status": "accepted", "reason": "accept_threshold",
+                "score": 80, "evidence": [evidence], "candidate_basis": []}
+        db.execute("INSERT INTO result VALUES (1,'accepted','1',?)", (json.dumps(item),))
+        header = {"sources": {"left": {"routes": {path: {
+            "column": "email", "via": [{"table": "contacts", "from": ["buyer_id"], "to": ["id"]}],
+            "label": "Покупатель"}}}}}
+        page = detail_page(db, rules, 1, header)
+        self.assertIn("Покупатель · слева", page)
+        self.assertIn(path, page)
+
+
 class ReviewPageTests(unittest.TestCase):
     def setUp(self):
         from concord.review_store import set_decision

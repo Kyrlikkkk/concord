@@ -52,11 +52,15 @@ def selected_suggestion_form(form):
 
 def _preview(field):
     examples = "<br>".join(html(value) for value in field["examples"])
+    has_role = bool(field.get("role"))
+    role = f'<strong class="suggest-role">{html(field["role"])}</strong>' if has_role else ""
+    missing_label = "Без контакта" if has_role else "Без значения"
     route = "".join(f'<small>{html(", ".join(hop["from"]))} → {html(hop["table"])}'
                     f' ({html(", ".join(hop["to"]))})</small>' for hop in field["via"])
-    return (f'<code>{html(field["path"])}</code><small>{html(field["type"])}</small>{route}'
+    return (f'{role}<code>{html(field["path"])}</code><small>{html(field["type"])}</small>{route}'
             f'<div>{examples}</div><small>Заполнено ID: {field["populated_entities"]}'
-            f' из {field["sampled_entities"]}</small>')
+            f' из {field["sampled_entities"]}</small><small>{missing_label}: {field["missing_entities"]}'
+            f' из {field["sampled_entities"]} записей в выборке</small>')
 
 
 def suggest_page(run, form, token):
