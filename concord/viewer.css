@@ -149,6 +149,7 @@ aside nav a:hover { background: #243c3e; color: white; text-decoration: none }
 .run-progress { padding: 22px; margin-top: 20px }
 .run-progress h2 { margin-top: 0 }
 .run-progress > progress { width: 100%; margin: 18px 0 }
+.progress-cancel { margin: 0 0 12px }
 .progress-metrics { display: grid; grid-template-columns: repeat(4,minmax(0,1fr)); gap: 12px }
 .progress-metrics > div { background: #f5f8f7; border-radius: 8px; padding: 12px }
 .progress-metrics small, .progress-metrics b { display: block }

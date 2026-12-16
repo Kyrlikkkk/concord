@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from .diagnostic_screen import diagnosis_page
 from .diagnostics import exact_id_keys
 from .workspace import FirstRun, Workspace, run_key
-from .progress import ProgressJob, progress_page
+from .progress import ProgressJob, RunCancelled, progress_page
 from .run_snapshot import snapshot_name
 from .dashboard import history_page, overview_page
 from .new_screen import create_run, new_page
@@ -250,6 +250,7 @@ def serve(workspace, port):
     token = secrets.token_urlsafe(32)
 
     def run_in_background(job_id, job, run, form, pinned_path):
+        previous_result = "/runs/" + run_key(run.path) + "/" if run.path else None
         try:
             path = create_run(workspace, run, form, on_progress=job.update,
                               on_preflight=lambda estimate: job.update(dict(space_estimate=estimate)))
@@ -261,8 +262,10 @@ def serve(workspace, port):
                 if workspace.initial is None:
                     workspace.initial = path
             job.complete("/runs/" + run_key(path) + "/", (path, snapshot))
+        except RunCancelled:
+            job.cancelled(previous_result)
         except Exception as exc:
-            job.fail(str(exc))
+            job.fail(str(exc), previous_result)
         finally:
             if pinned_path is not None:
                 with workspace_lock:
@@ -370,7 +373,7 @@ def serve(workspace, port):
                 self.end_headers()
                 self.wfile.write(data)
             else:
-                self.page(progress_page(match[1], status))
+                self.page(progress_page(match[1], status, token))
 
         def get_page(self):
             if not self.local_request():
@@ -497,8 +500,47 @@ def serve(workspace, port):
             self.page(body)
 
         def do_POST(self):
+            path = urlsplit(self.path).path
+            cancel = re.fullmatch(r"/progress/([A-Za-z0-9_-]{20,})/cancel", path)
+            if cancel:
+                self.cancel_progress(cancel[1])
+                return
             with workspace_lock:
                 self.submit_form()
+
+        def cancel_progress(self, job_id):
+            if not self.local_request():
+                return
+            if self.headers.get("Origin") not in (None, "http://" + self.headers["Host"]):
+                self.send_error(HTTPStatus.FORBIDDEN)
+                return
+            if self.headers.get_content_type() != "application/x-www-form-urlencoded":
+                self.send_error(HTTPStatus.UNSUPPORTED_MEDIA_TYPE)
+                return
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 65536:
+                    self.send_error(HTTPStatus.REQUEST_ENTITY_TOO_LARGE)
+                    return
+                form = parse_qs(self.rfile.read(size).decode(), keep_blank_values=True,
+                                strict_parsing=True, max_num_fields=4, errors="strict")
+            except (UnicodeDecodeError, ValueError):
+                self.send_error(HTTPStatus.BAD_REQUEST)
+                return
+            if (set(form) != {"token"} or len(form["token"]) != 1
+                    or not secrets.compare_digest(form["token"][0].encode(), token.encode())):
+                self.send_error(HTTPStatus.FORBIDDEN)
+                return
+            with progress_lock:
+                job = progress_jobs.get(job_id)
+            if job is None:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            job.request_cancel()
+            self.send_response(HTTPStatus.SEE_OTHER)
+            self.send_header("Location", "/progress/" + job_id)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
 
         def submit_form(self):
             if not self.local_request():

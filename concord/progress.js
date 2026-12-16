@@ -22,16 +22,26 @@ if (progressPanel) {
         const available = status.space_estimate.available_bytes.toLocaleString("ru-RU");
         setText("space_estimate", `Оценка места: требуется около ${required} байт, доступно ${available} байт.`);
       }
-      setText("state", status.state === "completed" ? "Завершено" :
-              status.state === "failed" ? "Ошибка" : "Обработка продолжается");
+      const stateText = {
+        completed: "Завершено",
+        failed: "Ошибка",
+        cancelled: "Отменено. Незавершённый результат не сохранён.",
+        cancelling: "Отмена запрошена; завершаем текущую порцию."
+      };
+      setText("state", stateText[status.state] ||
+              (status.can_cancel ? "Обработка продолжается" : "Расчёт завершается; отмена уже недоступна."));
+      const cancel = progressPanel.querySelector(".progress-cancel");
+      if (cancel) cancel.hidden = !status.can_cancel;
       const error = progressPanel.querySelector("#progress-error");
       if (error) error.textContent = status.error || "";
       const result = progressPanel.querySelector("#progress-result");
       if (status.result_url && result) {
         result.href = status.result_url;
+        result.textContent = status.state === "cancelled" ?
+          "Открыть последний завершённый запуск" : "Открыть результат";
         result.hidden = false;
       }
-      if (status.state !== "running") clearInterval(timer);
+      if (!["running", "cancelling"].includes(status.state)) clearInterval(timer);
     } catch (_) {
       // The next poll retries a transient local connection failure.
     }
