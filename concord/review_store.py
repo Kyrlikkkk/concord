@@ -33,19 +33,48 @@ def _metadata(db):
     return row
 
 
-def result_signature(stat):
-    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+def _windows_change_time(fd):
+    import ctypes
+    import msvcrt
+
+    class FileBasicInfo(ctypes.Structure):
+        _fields_ = [("creation_time", ctypes.c_longlong), ("last_access_time", ctypes.c_longlong),
+                    ("last_write_time", ctypes.c_longlong), ("change_time", ctypes.c_longlong),
+                    ("file_attributes", ctypes.c_ulong)]
+
+    info = FileBasicInfo()
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    get_info = kernel32.GetFileInformationByHandleEx
+    get_info.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_ulong]
+    get_info.restype = ctypes.c_int
+    if not get_info(msvcrt.get_osfhandle(fd), 0, ctypes.byref(info), ctypes.sizeof(info)):
+        error = ctypes.get_last_error()
+        raise OSError(error, "Не удалось получить время изменения файла")
+    return info.change_time
+
+
+def result_signature(stat, *, fd=None):
+    changed = _windows_change_time(fd) if os.name == "nt" and fd is not None else stat.st_ctime_ns
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, changed
+
+
+def _path_signature(path):
+    if os.name != "nt":
+        return result_signature(Path(path).stat())
+    with Path(path).open("rb") as stream:
+        return result_signature(os.fstat(stream.fileno()), fd=stream.fileno())
 
 
 def _check_snapshot(stream, path, original):
-    if original != result_signature(os.fstat(stream.fileno())) or original != result_signature(path.stat()):
+    if (original != result_signature(os.fstat(stream.fileno()), fd=stream.fileno()) or
+            original != _path_signature(path)):
         raise ValueError("Файл результата изменился во время открытия. Откройте нужный запуск повторно")
 
 
 def _file_digest(path):
     checksum = sha256()
     with path.open("rb") as stream:
-        original = result_signature(os.fstat(stream.fileno()))
+        original = result_signature(os.fstat(stream.fileno()), fd=stream.fileno())
         for chunk in iter(lambda: stream.read(1024 * 1024), b""):
             checksum.update(chunk)
         _check_snapshot(stream, path, original)
@@ -75,7 +104,7 @@ def indexed_counts(path):
 
 def _load_existing(path, metadata, verified):
     digest, header, counts = metadata
-    if verified is None or verified[0] != result_signature(path.stat()):
+    if verified is None or verified[0] != _path_signature(path):
         verified = _file_digest(path)
     if verified[1] != digest:
         raise ValueError("Содержимое JSONL отличается от сохранённого запуска. Для прежних решений "
@@ -153,7 +182,7 @@ def _import(path, db):
     counts = dict.fromkeys(STATUSES, 0)
     checksum = sha256()
     with path.open("rb") as stream:
-        original = result_signature(os.fstat(stream.fileno()))
+        original = result_signature(os.fstat(stream.fileno()), fd=stream.fileno())
         first = stream.readline()
         header = json.loads(first.decode("utf-8"))
         if not isinstance(header, dict) or header.get("type") != "run" or header.get("version") != 1:

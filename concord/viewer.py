@@ -9,12 +9,14 @@ from pathlib import Path
 import re
 import secrets
 import sqlite3
-from threading import Lock
+from threading import Lock, Thread
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 from .diagnostic_screen import diagnosis_page
 from .diagnostics import exact_id_keys
 from .workspace import FirstRun, Workspace, run_key
+from .progress import ProgressJob, progress_page
+from .run_snapshot import snapshot_name
 from .dashboard import history_page, overview_page
 from .new_screen import create_run, new_page
 from .source_screen import sources_page
@@ -237,9 +239,48 @@ def serve(workspace, port):
     # Браузер может заранее открыть пустой сокет при переходе или скачивании.
     # Обрабатываем такие соединения независимо, сериализуя обращения к Workspace.
     workspace_lock = Lock()
+    progress_lock = Lock()
+    progress_jobs = {}
+    job_threads = []
     css = "\n".join(Path(__file__).with_name(name).read_text(encoding="utf-8") for name in
                     ("viewer.css", "dashboard.css", "source_screen.css", "rules_screen.css"))
+    progress_js = Path(__file__).with_name("progress.js").read_text(encoding="utf-8")
     token = secrets.token_urlsafe(32)
+
+    def run_in_background(job_id, job, run, form):
+        try:
+            path = create_run(workspace, run, form, on_progress=job.update)
+            with path.open(encoding="utf-8") as stream:
+                snapshot = path.parent / snapshot_name(json.loads(stream.readline())["diagnostics"]["id"])
+            job.update(dict(stage="finalizing", local_files=(path, snapshot)))
+            with workspace_lock:
+                workspace.open(path)
+                if workspace.initial is None:
+                    workspace.initial = path
+            job.complete("/runs/" + run_key(path) + "/", (path, snapshot))
+        except Exception as exc:
+            job.fail(str(exc))
+
+    def queue_run(run, form):
+        with progress_lock:
+            for old_id in tuple(progress_jobs):
+                if len(progress_jobs) < 100:
+                    break
+                if not progress_jobs[old_id].running():
+                    progress_jobs.pop(old_id)
+            if len(progress_jobs) >= 100:
+                raise ValueError("Слишком много сохранённых состояний запусков; перезапустите Concord")
+            if any(job.running() for job in progress_jobs.values()):
+                raise ValueError("Дождитесь завершения активного запуска")
+            job_id = secrets.token_urlsafe(18)
+            job = ProgressJob()
+            progress_jobs[job_id] = job
+            job_threads[:] = [thread for thread in job_threads if thread.is_alive()]
+            thread = Thread(target=run_in_background, args=(job_id, job, run, form),
+                            name="concord-run-" + job_id, daemon=False)
+            job_threads.append(thread)
+            thread.start()
+        return job_id
 
     class Handler(BaseHTTPRequestHandler):
         timeout = 15
@@ -270,7 +311,8 @@ def serve(workspace, port):
             self.send_response(status)
             self.send_header("Content-Type", mime + "; charset=utf-8")
             self.send_header("Content-Security-Policy",
-                             "default-src 'none'; style-src 'self'; form-action 'self'; frame-ancestors 'none'")
+                             "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; "
+                             "form-action 'self'; frame-ancestors 'none'")
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
 
@@ -284,8 +326,38 @@ def serve(workspace, port):
             self.wfile.write(data)
 
         def do_GET(self):
+            path = urlsplit(self.path).path
+            if path == "/progress.js":
+                if self.local_request():
+                    self.page(progress_js, mime="application/javascript")
+                return
+            if path.startswith("/progress/"):
+                self.progress_request(path)
+                return
             with workspace_lock:
                 self.get_page()
+
+        def progress_request(self, path):
+            if not self.local_request():
+                return
+            match = re.fullmatch(r"/progress/([A-Za-z0-9_-]{20,})(/status)?", path)
+            if not match:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            with progress_lock:
+                job = progress_jobs.get(match[1])
+            if job is None:
+                self.send_error(HTTPStatus.NOT_FOUND)
+                return
+            status = job.snapshot()
+            if match[2]:
+                data = json.dumps(status, ensure_ascii=False).encode()
+                self.headers_for(HTTPStatus.OK, "application/json")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+            else:
+                self.page(progress_page(match[1], status))
 
         def get_page(self):
             if not self.local_request():
@@ -435,11 +507,20 @@ def serve(workspace, port):
                     self.page(suggest_page(run, form, token))
                     return
                 if route == "/new":
-                    path = create_run(workspace, run, form)
-                    workspace.open(path)
-                    if workspace.initial is None:
-                        workspace.initial = path
-                    location = "/runs/" + run_key(path) + "/"
+                    job_id = queue_run(run, form)
+                    location = "/progress/" + job_id
+                    if self.headers.get("X-Concord-Async") == "1":
+                        data = json.dumps(dict(location=location)).encode()
+                        self.headers_for(HTTPStatus.ACCEPTED, "application/json")
+                        self.send_header("Content-Length", str(len(data)))
+                        self.end_headers()
+                        self.wfile.write(data)
+                    else:
+                        self.send_response(HTTPStatus.SEE_OTHER)
+                        self.send_header("Location", location)
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                    return
                 else:
                     keys = {"n", "revision", "action", "note", "token"}
                     if set(form) != keys or any(len(v) != 1 for v in form.values()):
@@ -450,6 +531,13 @@ def serve(workspace, port):
             except (ValueError, OverflowError, OSError, sqlite3.DatabaseError) as exc:
                 code = HTTPStatus.CONFLICT if isinstance(exc, ReviewConflict) else HTTPStatus.BAD_REQUEST
                 if route.startswith("/new") and run is not None:
+                    if self.headers.get("X-Concord-Async") == "1":
+                        data = json.dumps(dict(error=str(exc)), ensure_ascii=False).encode()
+                        self.headers_for(code, "application/json")
+                        self.send_header("Content-Length", str(len(data)))
+                        self.end_headers()
+                        self.wfile.write(data)
+                        return
                     self.page(new_page(run, run.rules, token, str(exc), form, workspace.profiles()), code)
                     return
                 back = f"/compare?n={n}" if n > 0 else "/"
@@ -467,7 +555,12 @@ def serve(workspace, port):
     with LocalServer(("127.0.0.1", port), Handler) as server:
         port = server.server_port
         print(f"Concord: http://127.0.0.1:{port}/", flush=True)
-        server.serve_forever()
+        try:
+            server.serve_forever()
+        finally:
+            for thread in job_threads:
+                thread.join()
+            workspace.close()
 
 
 def main():

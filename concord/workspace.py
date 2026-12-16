@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import sqlite3
 
-from .review_store import STATUSES, indexed_counts, load_run, result_signature, review_path
+from .review_store import STATUSES, _path_signature, indexed_counts, load_run, review_path
 from .rules import Rules
 from .run_snapshot import SnapshotUnavailable, open_snapshot
 
@@ -19,7 +19,7 @@ def run_key(path):
 class OpenRun:
     def __init__(self, path, verified=None):
         self.path = path
-        self.signature = result_signature(path.stat())
+        self.signature = _path_signature(path)
         storage = review_path(path)
         os.close(os.open(storage, os.O_CREAT | os.O_RDWR, 0o600))
         with ExitStack() as stack:
@@ -102,7 +102,7 @@ class Workspace:
         for path in paths:
             try:
                 stat = path.stat()
-                stamp = result_signature(stat)
+                stamp = _path_signature(path)
                 if self.entries.get(path, (None,))[0] != stamp:
                     with path.open("rb") as stream:
                         header = json.loads(stream.readline(4 * 1024 * 1024))

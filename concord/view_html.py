@@ -98,6 +98,7 @@ def layout(content, active="matching"):
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1">
     <title>{SECTIONS[active][1]} · Concord</title><link rel="stylesheet" href="/style.css">
+    <script src="/progress.js" defer></script>
     <aside><div class="brand"><b>C</b><div><strong>Concord</strong>
     <small>Сопоставление записей</small></div></div><div class="section">Работа</div>
     <nav aria-label="Разделы Concord">{"".join(links)}</nav>

@@ -91,7 +91,7 @@ def snapshot_rows(run, side, rules):
         yield row
 
 
-def create_run(workspace, run, form):
+def create_run(workspace, run, form, *, on_progress=None):
     selected_routes = None
     if "suggestion_draft" in form:
         from .suggest_screen import selected_suggestion_form
@@ -154,5 +154,5 @@ def create_run(workspace, run, form):
             inputs.append(stack.enter_context(closing(stream)))
         name = datetime.now().strftime("run-%Y%m%d-%H%M%S-") + uuid4().hex[:10] + ".jsonl"
         destination = workspace.folder / name
-        export_run(destination, *inputs, rules, info)
+        export_run(destination, *inputs, rules, info, on_progress=on_progress)
     return destination
