@@ -47,7 +47,7 @@ def catalog(conn, schema, table_names=None):
 def projection(conn, profile, id_path, field_paths):
     if not profile.table or not profile.schema:
         raise ValueError("Для запуска укажите schema и table в профиле источника")
-    names = None if profile.routes else [profile.table]
+    names = None if profile.routes or profile.relations else [profile.table]
     schema = catalog(conn, profile.schema, table_names=names)
     tables = {t["table"]: t for t in schema["tables"]}
     for paths, query in projection_queries(profile, tables, id_path, field_paths):

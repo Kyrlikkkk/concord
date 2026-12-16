@@ -17,6 +17,7 @@ class Profile:
     port: int | None = None
     user: str | None = None
     routes: dict = field(default_factory=dict)
+    relations: list = field(default_factory=list)
 
     @classmethod
     def load(cls, path):
@@ -37,8 +38,9 @@ class Profile:
                 raise ValueError(f"Ожидалось непустое значение {key}")
         if "port" in data and (type(data["port"]) is not int or not 1 <= data["port"] <= 65535):
             raise ValueError("Некорректный порт базы данных")
-        if not isinstance(data.get("routes", {}), dict):
-            raise ValueError("routes должен описывать пути связанных полей")
+        from .relations import validate_relation_specs, validate_route_specs
+        validate_route_specs(data.get("routes", {}))
+        validate_relation_specs(data.get("relations", []))
         if data["driver"] == "sqlite":
             data = {**data, "database": str((base_dir / data["database"]).resolve())}
         return cls(**data)
