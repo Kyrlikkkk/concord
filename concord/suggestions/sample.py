@@ -6,7 +6,7 @@ from uuid import UUID
 from ..rules import normalize
 from ..sources.adapters import sqlalchemy
 from ..sources.reader import catalog, feature
-from ..sources.relations import declared_edges, projection_queries, resolve_route
+from ..sources.relations import available_edges, projection_queries, resolve_route
 
 MAX_ROUTES = 24
 MAX_FIELDS = 128
@@ -53,7 +53,7 @@ def walk(root, edges, depth, warnings):
 
 
 def discover(profile, tables, key, depth, warnings):
-    edges = declared_edges(profile.schema, tables)
+    edges = available_edges(profile.schema, tables, profile.table, profile.routes, profile.relations)
     prefix = f"{profile.schema}.{profile.table}."
     known = {resolve_route(profile.table, spec, tables, edges): name
              for name, spec in profile.routes.items()}

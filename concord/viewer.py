@@ -19,17 +19,18 @@ from .progress import ProgressJob, progress_page
 from .run_snapshot import snapshot_name
 from .dashboard import history_page, overview_page
 from .new_screen import create_run, new_page
-from .source_screen import sources_page
+from .source_screen import field_route, sources_page
 from .wizard_state import restore_draft, start_connection
 from .rules_screen import edited_rules, rules_page
 from .threshold_screen import threshold_page
 from .scores_screen import scores_page, missed_pair_page
 from .rules import Rules
 from .review_store import ReviewConflict, load_run, set_decision
-from .review_export import csv_chunks
+from .review_export import comparison_csv_chunks, csv_chunks
 from .review_screen import MANUAL_LABELS, comparison_page
+from .comparison_screen import comparison_page as run_comparison_page
 from .view_html import (LABELS, MODE_LABELS, REASONS, badge, html, identifier, layout,
-                        outcome_label, partial_explanation, variants)
+                        candidate_basis_html, outcome_label, partial_explanation, variants)
 
 PAGE_SIZE = 20
 
@@ -190,7 +191,7 @@ def index_page(db, rules, counts, params, snapshot=None):
         <div>{' &nbsp; '.join(links)}</div></footer></section>""")
 
 
-def detail_page(db, rules, n):
+def detail_page(db, rules, n, header=None):
     record = db.execute("SELECT body FROM result WHERE n=?", (n,)).fetchone()
     if not record:
         return None
@@ -215,6 +216,7 @@ def detail_page(db, rules, n):
         info += f'<p>Ближайшая проверенная запись справа: {identifier(comparison["right_id"])}</p>'
     if "score" in comparison:
         info += f'<p>Сходство {comparison["score"]:g}%. Нижний порог кандидата — {rules.review:g}%, порог автосовпадения — {rules.accept:g}%.</p>'
+    info += candidate_basis_html(comparison.get("candidate_basis", []))
     for field in comparison.get("evidence", []):
         basis = partial_explanation(field)
         if not basis:
@@ -222,8 +224,8 @@ def detail_page(db, rules, n):
             value = f"Учтённое значение: {identifier(used)} · " if used is not None else ""
             basis = f'<small>{value}Вклад {field["points"]:.2f} из {field["weight"]:g}</small>'
         info += f"""<section class="field"><strong>{html(field["left_path"])} ↔ {html(field["right_path"])}</strong>
-            <div class="values"><div><small>Левый источник</small>{variants(field["left_values"])}</div>
-            <div><small>Правый источник</small>{variants(field["right_values"])}</div></div>
+            <div class="values"><div><small>Левый источник</small>{field_route(header or {}, "left", field["left_path"])}{variants(field["left_values"])}</div>
+            <div><small>Правый источник</small>{field_route(header or {}, "right", field["right_path"])}{variants(field["right_values"])}</div></div>
             <small>{outcome_label(field)} · {html(MODE_LABELS[field["mode"]])}</small>{basis}</section>"""
     return layout(info)
 
@@ -249,7 +251,8 @@ def serve(workspace, port):
 
     def run_in_background(job_id, job, run, form):
         try:
-            path = create_run(workspace, run, form, on_progress=job.update)
+            path = create_run(workspace, run, form, on_progress=job.update,
+                              on_preflight=lambda estimate: job.update(dict(space_estimate=estimate)))
             with path.open(encoding="utf-8") as stream:
                 snapshot = path.parent / snapshot_name(json.loads(stream.readline())["diagnostics"]["id"])
             job.update(dict(stage="finalizing", local_files=(path, snapshot)))
@@ -369,6 +372,8 @@ def serve(workspace, port):
                 if run is None:
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
+                if route.startswith("/history"):
+                    self.prefix = ""
                 rules = run.rules
                 if run.path:
                     db, counts = run.db, run.counts
@@ -384,7 +389,31 @@ def serve(workspace, port):
                     pending = counts["review"] - db.execute("SELECT COUNT(*) FROM decision").fetchone()[0]
                     body = overview_page(workspace.listing(), run_key(run.path), counts, pending)
                 elif route == "/history":
-                    body = history_page(workspace.listing(), run_key(run.path) if run.path else None, params)
+                    body = history_page(workspace.listing(), run_key(run.path) if run.path else None, params, token)
+                elif route in ("/history/compare", "/history/compare.csv"):
+                    contexts = params.get("context", [])
+                    if len(contexts) != 1:
+                        raise ValueError("Контекст сравнения устарел. Выберите запуски снова")
+                    comparison, before_key, after_key = workspace.comparison_for_token(contexts[0])
+                    before_run, after_run = workspace.by_key(before_key), workspace.by_key(after_key)
+                    if before_run is None or after_run is None:
+                        raise ValueError("Выберите два сохранённых запуска")
+                    if route == "/history/compare.csv":
+                        before_status = params.get("before_status", ["review"])[0]
+                        after_status = params.get("after_status", ["accepted"])[0]
+                        truth = params.get("truth", [""])[0]
+                        query = params.get("id", [""])[0]
+                        comparison.total(before_status, after_status, truth, query)
+                        self.headers_for(HTTPStatus.OK, "text/csv")
+                        self.send_header("Content-Disposition", 'attachment; filename="concord-run-comparison.csv"')
+                        self.end_headers()
+                        for chunk in comparison_csv_chunks(comparison, before_key, after_key,
+                                                           before_run.rules, after_run.rules, before_status, after_status,
+                                                           truth, query):
+                            self.wfile.write(chunk)
+                        return
+                    body = run_comparison_page(comparison, before_run.path.name, after_run.path.name,
+                                                before_run.rules, after_run.rules, params, contexts[0], before_key, after_key)
                 elif route == "/sources":
                     body = sources_page(rules, run.header, run.snapshot, params)
                 elif route == "/sources/connect":
@@ -423,7 +452,7 @@ def serve(workspace, port):
                     n = int(params.get("n", ["0"])[0])
                     body = (comparison_page(db, rules, n, token, run.snapshot,
                                             int(params["page"][0]) if "page" in params else None) if route == "/compare"
-                            else detail_page(db, rules, n))
+                            else detail_page(db, rules, n, run.header))
                 elif route == "/diagnose":
                     n = int(params.get("n", ["0"])[0])
                     try:
@@ -476,7 +505,7 @@ def serve(workspace, port):
             form = {}
             try:
                 run, route = self.select_run(urlsplit(self.path).path)
-                if run is None or route not in ("/decision", "/new", "/sources/connect", "/new/suggest", "/new/fields", "/new/connect", "/new/return") or (route == "/decision" and not run.path):
+                if run is None or route not in ("/decision", "/new", "/sources/connect", "/new/suggest", "/new/fields", "/new/connect", "/new/return", "/history/compare") or (route == "/decision" and not run.path):
                     self.send_error(HTTPStatus.NOT_FOUND)
                     return
                 size = int(self.headers.get("Content-Length", "0"))
@@ -492,7 +521,15 @@ def serve(workspace, port):
                     from .source_screen import inspect_page
                     self.page(inspect_page(form, token, workspace.folder))
                     return
-                if route == "/new/connect":
+                if route == "/history/compare":
+                    keys = {"before", "after", "truth_path", "token"}
+                    if set(form) != keys or any(len(value) != 1 for value in form.values()):
+                        raise ValueError("Проверьте выбранные запуски")
+                    before, after = form["before"][0], form["after"][0]
+                    context = secrets.token_urlsafe(16)
+                    workspace.remember_comparison(context, before, after, form["truth_path"][0] or None)
+                    location = "/history/compare?" + urlencode(dict(context=context))
+                elif route == "/new/connect":
                     from .source_screen import connect_page
                     self.page(connect_page(start_connection(form), token))
                     return
@@ -521,7 +558,7 @@ def serve(workspace, port):
                         self.send_header("Content-Length", "0")
                         self.end_headers()
                     return
-                else:
+                elif route == "/decision":
                     keys = {"n", "revision", "action", "note", "token"}
                     if set(form) != keys or any(len(v) != 1 for v in form.values()):
                         raise ValueError("Проверьте поля решения")
@@ -540,9 +577,10 @@ def serve(workspace, port):
                         return
                     self.page(new_page(run, run.rules, token, str(exc), form, workspace.profiles()), code)
                     return
-                back = f"/compare?n={n}" if n > 0 else "/"
-                self.page(layout(f'<h1>Решение не сохранено</h1><p>{html(exc)}</p>'
-                                 f'<a href="{back}">Вернуться к проверке</a>'), code)
+                back = f"/compare?n={n}" if n > 0 else ("/history" if route == "/history/compare" else "/")
+                title = "Сравнение не открыто" if route == "/history/compare" else "Решение не сохранено"
+                label = "Вернуться к истории" if route == "/history/compare" else "Вернуться к проверке"
+                self.page(layout(f'<h1>{title}</h1><p>{html(exc)}</p><a href="{back}">{label}</a>'), code)
                 return
             self.send_response(HTTPStatus.SEE_OTHER)
             self.send_header("Location", location)

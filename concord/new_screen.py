@@ -91,7 +91,7 @@ def snapshot_rows(run, side, rules):
         yield row
 
 
-def create_run(workspace, run, form, *, on_progress=None):
+def create_run(workspace, run, form, *, on_progress=None, on_preflight=None):
     selected_routes = None
     if "suggestion_draft" in form:
         from .suggest_screen import selected_suggestion_form
@@ -115,9 +115,12 @@ def create_run(workspace, run, form, *, on_progress=None):
                    block_on_conflict=parse_conflict(policy))
               for a, b, m, w, policy in zip(*columns) if a.strip() or b.strip()]
     rules = Rules.parse(dict(left_id=get("left_id"), right_id=get("right_id"), fields=fields,
+                             name_part_limit=run.rules.name_part_limit if run else Rules.name_part_limit,
                              review=float(get("review")), accept=float(get("accept"))))
     info = {}
     inputs = []
+    estimated_rows = {}
+    source_bytes = {}
     with ExitStack() as stack:
         for side in ("left", "right"):
             kind = get(side + "_kind")
@@ -125,6 +128,9 @@ def create_run(workspace, run, form, *, on_progress=None):
                 if run.snapshot is None:
                     raise ValueError("Выберите файл или профиль для источника без снимка")
                 stream = snapshot_rows(run, side, rules)
+                estimated_rows[side] = run.snapshot.execute(
+                    "SELECT COUNT(*) FROM entity WHERE side=?", (int(side == "right"),)
+                ).fetchone()[0]
                 info[side] = (run.header.get("sources") or {}).get(side, {})
             else:
                 path = Path(get(side + "_path")).expanduser()
@@ -132,11 +138,12 @@ def create_run(workspace, run, form, *, on_progress=None):
                     raise ValueError("Укажите полный путь к существующему файлу источника или профиля")
                 if kind == "jsonl":
                     stream = rows(path)
+                    source_bytes[side] = path.stat().st_size
                     info[side] = dict(format="jsonl", file=path.name)
                 elif kind == "profile":
                     from .sources.adapters import connect
                     from .sources.profile import Profile
-                    from .sources.reader import projection
+                    from .sources.reader import projection, projection_count
                     profile = Profile.load(path)
                     paths = [getattr(f, side) for f in rules.fields]
                     if selected_routes is not None:
@@ -146,6 +153,7 @@ def create_run(workspace, run, form, *, on_progress=None):
                         profile = replace(profile, routes=routes)
                     password = form.get(side + "_password", [""])[0] or os.environ.get("CONCORD_" + side.upper() + "_PASSWORD")
                     conn = stack.enter_context(connect(profile, password))
+                    estimated_rows[side] = projection_count(conn, profile, getattr(rules, side + "_id"), paths)
                     stream = projection(conn, profile, getattr(rules, side + "_id"), paths)
                     info[side] = dict(driver=profile.driver, database=profile.database, schema=profile.schema,
                                       table=profile.table, routes={p: profile.routes[p] for p in paths if p in profile.routes})
@@ -154,5 +162,7 @@ def create_run(workspace, run, form, *, on_progress=None):
             inputs.append(stack.enter_context(closing(stream)))
         name = datetime.now().strftime("run-%Y%m%d-%H%M%S-") + uuid4().hex[:10] + ".jsonl"
         destination = workspace.folder / name
-        export_run(destination, *inputs, rules, info, on_progress=on_progress)
+        export_run(destination, *inputs, rules, info, estimated_rows=estimated_rows,
+                   source_bytes=source_bytes, on_preflight=on_preflight,
+                   on_progress=on_progress)
     return destination

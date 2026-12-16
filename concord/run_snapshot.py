@@ -9,12 +9,12 @@ import sqlite3
 from .typos import TYPO_RULES
 
 # При изменении отбора или расчёта баллов прежнему снимку нужен свой обработчик.
-# Во второй версии missed содержит все сравнения ниже порога, включая ID с принятой парой.
-VERSION = 2
+# В версии 2 missed содержит все сравнения ниже порога; версия 3 добавляет отбор по частям ФИО.
+VERSION = 3
 ALGORITHM = "blocking-frequency-score-v1"
 
 
-def _algorithm(header):
+def _legacy_algorithm(header):
     if any(field["mode"] == "name_typo" for field in header["rules"]["fields"]):
         return "all-shared-values-name-typo-score-v2"
     if any(field["mode"] in TYPO_RULES for field in header["rules"]["fields"]):
@@ -25,6 +25,13 @@ def _algorithm(header):
     if any(field.get("block_on_conflict", True) is False for field in fields):
         return "blocking-frequency-score-field-conflicts-v1"
     return ALGORITHM
+
+
+def _algorithm(header):
+    if any(field["mode"] in ("name_one_letter", "name_typo")
+           for field in header["rules"].get("fields", ())):
+        return "blocking-name-parts-v1"
+    return _legacy_algorithm(header)
 
 
 class SnapshotUnavailable(ValueError):
@@ -67,7 +74,7 @@ def open_snapshot(result_path, header, *, result_digest=None, check_same_thread=
     if ref is None:
         raise SnapshotUnavailable("В этом запуске диагностический снимок не сохранялся. "
                                   "Для полного разбора выполните новое сопоставление")
-    if not isinstance(ref, dict) or type(ref.get("version")) is not int or ref["version"] not in (1, VERSION):
+    if not isinstance(ref, dict) or type(ref.get("version")) is not int or ref["version"] not in (1, 2, VERSION):
         raise SnapshotUnavailable("Эта версия диагностического снимка не поддерживается")
     snapshot_id = ref.get("id")
     result_path = Path(result_path)
@@ -85,7 +92,8 @@ def open_snapshot(result_path, header, *, result_digest=None, check_same_thread=
                 metadata = cursor.fetchone()
             if (metadata is None or metadata[0] != ref["version"]
                     or metadata[2:] != (_header_digest(header), digest)
-                    or metadata[1] != _algorithm(header)):
+                    or metadata[1] != (_algorithm(header) if ref["version"] >= 3
+                                       else _legacy_algorithm(header))):
                 raise SnapshotUnavailable("Диагностический снимок не соответствует запуску или версии расчёта")
             return db
         except BaseException:

@@ -61,6 +61,16 @@ class ProgressJob:
 def progress_page(job_id, status):
     finished = status["state"] in ("completed", "failed")
     message = f'<p role="alert">{html(status["error"])}</p>' if status["error"] else ""
+    estimate = status.get("space_estimate")
+    estimate_view = ""
+    if estimate:
+        required = estimate["required_bytes"]
+        available = estimate["available_bytes"]
+        estimate_text = (f'Оценка места: требуется около {required:,} байт, '
+                         f'доступно {available:,} байт.').replace(",", " ")
+        estimate_view = f'<p class="space-estimate" data-progress="space_estimate">{estimate_text}</p>'
+    else:
+        estimate_view = '<p class="space-estimate" data-progress="space_estimate"></p>'
     result = (f'<p><a id="progress-result" class="primary-action" href="{html(status["result_url"])}">'
               "Открыть результат</a></p>" if status["result_url"] else
               '<p><a id="progress-result" class="primary-action" hidden>Открыть результат</a></p>')
@@ -73,5 +83,5 @@ def progress_page(job_id, status):
         <div><small>Прочитано справа</small><b data-progress="right_records">{status['right_records']}</b></div>
         <div><small>Оценено пар</small><b data-progress="pairs_evaluated">{status['pairs_evaluated']}</b></div>
         <div><small>Локальные файлы</small><b><span data-progress="local_bytes">{status['local_bytes']}</span> байт</b></div></div>
-        <progress aria-label="Выполнение запуска"></progress>{message}<p id="progress-error" role="alert"></p>{result}</section>""", "matching")
+        <progress aria-label="Выполнение запуска"></progress>{estimate_view}{message}<p id="progress-error" role="alert"></p>{result}</section>""", "matching")
     return page.replace('<meta name="viewport"', refresh + '<meta name="viewport"', 1)

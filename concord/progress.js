@@ -17,6 +17,11 @@ if (progressPanel) {
       setText("right_records", status.right_records.toLocaleString("ru-RU"));
       setText("pairs_evaluated", status.pairs_evaluated.toLocaleString("ru-RU"));
       setText("local_bytes", status.local_bytes.toLocaleString("ru-RU"));
+      if (status.space_estimate) {
+        const required = status.space_estimate.required_bytes.toLocaleString("ru-RU");
+        const available = status.space_estimate.available_bytes.toLocaleString("ru-RU");
+        setText("space_estimate", `Оценка места: требуется около ${required} байт, доступно ${available} байт.`);
+      }
       setText("state", status.state === "completed" ? "Завершено" :
               status.state === "failed" ? "Ошибка" : "Обработка продолжается");
       const error = progressPanel.querySelector("#progress-error");

@@ -49,3 +49,9 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("&lt;пусто&gt;", body)
         with self.assertRaises(ValueError):
             history_page(runs, "run-20", {"period": ["-1"]})
+
+    def test_history_has_comparison_form_when_token_is_available(self):
+        body = history_page([self.run, self.old], "first", {}, "token")
+        self.assertIn('action="/history/compare"', body)
+        self.assertIn('name="truth_path"', body)
+        self.assertIn('name="token" value="token"', body)

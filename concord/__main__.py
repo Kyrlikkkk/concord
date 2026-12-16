@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 import sqlite3
 
-from .runs import export_run
+from .runs import _format_bytes, export_run
 from .rules import Rules
 from .suggestions.selection import compile_selection
 
@@ -32,7 +32,7 @@ def source_input(args, side, rules, selected_routes=None):
 
     from .sources.adapters import connect
     from .sources.profile import Profile, password_for
-    from .sources.reader import projection
+    from .sources.reader import projection, projection_count
 
     profile = Profile.load(profile_path)
     id_path = getattr(rules, side + "_id")
@@ -43,13 +43,18 @@ def source_input(args, side, rules, selected_routes=None):
                 raise ValueError(f"Маршрут поля {path} в выборе отличается от маршрута в профиле {profile_path.name}")
         profile = replace(profile, routes=selected_routes)
 
+    password = password_for(profile, side.upper())
+
     def read():
-        with connect(profile, password_for(profile, side.upper())) as conn:
+        with connect(profile, password) as conn:
             yield from projection(conn, profile, id_path, paths)
 
+    with connect(profile, password) as conn:
+        estimated = projection_count(conn, profile, id_path, paths)
     return read(), {"driver": profile.driver, "database": profile.database,
                     "schema": profile.schema, "table": profile.table,
-                    "routes": {p: profile.routes[p] for p in paths if p in profile.routes}}
+                    "routes": {p: profile.routes[p] for p in paths if p in profile.routes},
+                    "estimated_rows": estimated}
 
 
 def run(args):
@@ -61,9 +66,21 @@ def run(args):
         left_routes = right_routes = None
     left, left_info = source_input(args, "left", rules, left_routes)
     right, right_info = source_input(args, "right", rules, right_routes)
+    estimated_rows = {}
+    source_bytes = {}
+    for side, path_arg, info in (("left", args.left, left_info), ("right", args.right, right_info)):
+        if "estimated_rows" in info:
+            estimated_rows[side] = info.pop("estimated_rows")
+        else:
+            source_bytes[side] = path_arg.stat().st_size
     with closing(left), closing(right):
         counts = export_run(args.output, left, right, rules,
-                            {"left": left_info, "right": right_info})
+                            {"left": left_info, "right": right_info}, estimated_rows=estimated_rows,
+                            source_bytes=source_bytes,
+                            on_preflight=lambda estimate: print(
+                                f"Оценка места (приблизительная): нужно около "
+                                f"{_format_bytes(estimate['required_bytes'])}, доступно "
+                                f"{_format_bytes(estimate['available_bytes'])}."))
     print(f"Автоматически принято пар: {counts['accepted']}. "
           f"Возможных совпадений: {counts['review']}. Записей без пары: {counts['unmatched']}.")
 
