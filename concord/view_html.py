@@ -66,6 +66,16 @@ def source_role(sources, side, path):
     return None
 
 
+def form_value(form, key, default=""):
+    values = form.get(key, [default])
+    return values[0] if len(values) == 1 else default
+
+
+def options(values, current):
+    return "".join(f'<option value="{html(k)}" {"selected" if k == current else ""}>{html(v)}</option>'
+                   for k, v in values)
+
+
 def badge(status):
     return f'<span class="badge {status}">● &nbsp;{LABELS[status]}</span>'
 
