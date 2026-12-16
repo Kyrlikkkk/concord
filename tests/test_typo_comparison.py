@@ -6,13 +6,15 @@ import unittest
 from unittest.mock import patch
 
 from concord.diagnostic_screen import diagnosis_page
+from concord.comparison_screen import comparison_page
 from concord.matching import match
 from concord.new_screen import create_run, new_page
 from concord.rules import Field, Rules
 from concord.runs import export_run
+from concord.review_export import comparison_csv_chunks
 from concord.typos import email_domain_swap, name_one_letter
 from concord.viewer import detail_page
-from concord.workspace import Workspace
+from concord.workspace import Workspace, run_key
 
 
 def settings(mode, **overrides):
@@ -169,3 +171,33 @@ class TypoComparisonTests(unittest.TestCase):
                 page = diagnosis_page(run.db, run.rules, 1, {"right": ["7"]}, run.snapshot)
                 for text in ("85%", "Близкое написание", "леедев", "виктор", "15.00 из 30"):
                     self.assertIn(text, page)
+
+    def test_typo_modes_keep_saved_partial_evidence_in_run_comparison_csv(self):
+        cases = [
+            ("email_domain_swap", "margo@post.test", "margo@post.tset"),
+            ("name_one_letter", "Лебедев Виктор", "Леедев Виктор"),
+            ("name_typo", "Соколова Анна", "Сокодова Анна"),
+        ]
+        with TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            for index, (mode, left_value, right_value) in enumerate(cases):
+                first, second = root / f"before-{index}.jsonl", root / f"after-{index}.jsonl"
+                rules = settings(mode, review=65, accept=90)
+                export_run(first, [dict(id="001", anchor="shared", value=left_value)],
+                           [dict(id=7, anchor="shared", value=right_value)], rules, {})
+                export_run(second, [dict(id="001", anchor="shared", value=left_value)],
+                           [dict(id=7, anchor="shared", value=right_value)], rules, {})
+                with closing(Workspace(first, root)) as workspace:
+                    comparison = workspace.compare_runs(run_key(first), run_key(second))
+                    row, = comparison.page("review", "review", details=True)[0]
+                    self.assertEqual(row["after_result"]["evidence"][1]["outcome"], "similar")
+                    data = b"".join(comparison_csv_chunks(comparison, "before", "after", rules, rules,
+                                                           "review", "review")).decode()
+                    self.assertIn('""outcome"": ""similar""', data)
+                    page = comparison_page(comparison, "before", "after", rules, rules,
+                                           dict(before_status=["review"], after_status=["review"]), "context")
+                    self.assertIn("Близкое написание", page)
+                    self.assertIn("50% веса · частота 1", page)
+                    self.assertIn("Email · перестановка в домене" if mode == "email_domain_swap" else
+                                  "ФИО · опечатка в слове" if mode == "name_typo" else
+                                  "ФИО · пропуск одной буквы", page)
