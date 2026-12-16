@@ -112,7 +112,7 @@ def projection_sql(side):
         CASE WHEN en < {missing} THEN NULL
              WHEN en < {typo} THEN concat(mailbox,'@',replace(domain,'.test','.tset'))
              WHEN en < {renamed} THEN concat(mailbox,'.new@',domain)
-             ELSE concat(mailbox,'@',domain) END AS email FROM pieces"""
+             ELSE concat(mailbox,'@',domain) END AS email FROM pieces ORDER BY id"""
 
 
 def source_rows(profile, side, password=None):
@@ -133,3 +133,64 @@ def source_rows(profile, side, password=None):
                     yield dict(row)
                 if count != 5000:
                     raise ValueError(f"Неполный диапазон ID {side} {start}")
+
+
+def synthetic_row(side, row_number):
+    """Return one row from the SQL fixture's deterministic million-record source."""
+    if side not in KEYS or type(row_number) is not int or not 1 <= row_number <= SIZE:
+        raise ValueError("Ожидается сторона left/right и номер строки от 1 до миллиона")
+    pg = side == "left"
+    factor, bias = KEYS[side]
+    source_id = f"{row_number:07d}" if pg else SIZE + row_number
+    index = row_number - 1
+    slot = (index * factor + bias) % SIZE
+    if pg or slot < OVERLAP:
+        identity = slot
+    elif slot < OVERLAP + DUPLICATES:
+        identity = slot - OVERLAP
+    else:
+        identity = slot + 150_000
+
+    digest = hashlib.md5(f"concord-v1-person-{identity}".encode()).hexdigest()
+    noise = hashlib.md5(f"concord-v1-{side}-{source_id}".encode()).hexdigest()
+    s, given, patronymic, flags, mailnum, extra = (
+        int(digest[start:start + size], 16) for start, size in
+        ((0, 4), (4, 4), (8, 4), (12, 4), (16, 8), (24, 4)))
+    email_noise, name_noise = int(noise[:4], 16) % 1000, int(noise[4:8], 16) % 1000
+
+    sex = flags % 2
+    surname_index = s % 12 if extra % 5 == 0 else s
+    surname = SURNAMES[surname_index % len(SURNAMES)]
+    suffix = "" if sex == 0 else "а"
+    surname += suffix
+    if flags % 17 == 0:
+        surname += "-" + SURNAMES[extra % len(SURNAMES)] + suffix
+    given_name = (MALE if sex == 0 else FEMALE)[given % len(MALE if sex == 0 else FEMALE)]
+    patronymic_name = PATRONYMICS[patronymic % len(PATRONYMICS)] + ("ич" if sex == 0 else "на")
+    full_name = f"{surname} {given_name} {patronymic_name}"
+    if name_noise < (12 if pg else 28):
+        full_name = full_name[:2] + full_name[3:]
+    elif name_noise < 150:
+        full_name = full_name.upper()
+
+    if extra % 67 == 0:
+        mailbox = f"office{mailnum % 1500}"
+        domain = "example.test"
+    else:
+        mailbox = f"{MAIL_STEMS[given % len(MAIL_STEMS)]}{mailnum % 1_000_000}"
+        domain = ("example.test", "inbox.test", "mail.test", "post.test")[s % 4]
+    if email_noise < (55 if pg else 110):
+        email = None
+    elif email_noise < (78 if pg else 182):
+        email = f"{mailbox}@{domain.replace('.test', '.tset')}"
+    elif email_noise < (88 if pg else 205):
+        email = f"{mailbox}.new@{domain}"
+    else:
+        email = f"{mailbox}@{domain}"
+    return {"id": source_id, "full_name": full_name, "email": email}
+
+
+def synthetic_source_rows(side):
+    """Generate the same input rows without requiring PostgreSQL/MySQL servers."""
+    for row_number in range(1, SIZE + 1):
+        yield synthetic_row(side, row_number)

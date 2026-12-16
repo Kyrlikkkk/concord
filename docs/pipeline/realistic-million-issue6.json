@@ -1,0 +1,873 @@
+{
+  "ground_truth_sha256": "d362443344cb7d9d9c8baf78190b1de3b5ce7ba4a1671bb5e672074571c3581c",
+  "expected_pairs": 850000,
+  "persons_in_both": 800000,
+  "extra_right_duplicates": 50000,
+  "quality": {
+    "left": {
+      "rows": 1000000,
+      "missing_email": 55335,
+      "email_domain_typos": 23260
+    },
+    "right": {
+      "rows": 1000000,
+      "missing_email": 110557,
+      "email_domain_typos": 72411
+    },
+    "left_names_shared_by_different_people": 241695,
+    "left_people_with_shared_name": 824162
+  },
+  "command": "python -m benchmarks.realistic_email OUTPUT",
+  "input_rows": {
+    "left": {
+      "source": "synthetic-python",
+      "sha256": "e460416c096c2d0f304d3353f7eaff25889c944109d31e805f5d7b4b5c2ed894"
+    },
+    "right": {
+      "source": "synthetic-python",
+      "sha256": "549448d45bd6032e78dacd11a59a13d7d253269518474f393202c44b6aeedd8e"
+    }
+  },
+  "environment": {
+    "python": "3.12.7",
+    "platform": "Windows-11-10.0.26300-SP0",
+    "sqlite": "3.45.3",
+    "packages": {
+      "SQLAlchemy": "2.0.23",
+      "psycopg": null,
+      "PyMySQL": null,
+      "RapidFuzz": null
+    },
+    "git_revision": "b281faa01134c1547cd20a953c8413e10b1026b0",
+    "git_working_tree_dirty": true
+  },
+  "preparation": {
+    "source_read_seconds": 141.922,
+    "index_seconds": 41.454,
+    "total_seconds": 183.377
+  },
+  "variants": [
+    {
+      "key": "baseline",
+      "label": "База: точное ФИО и email блокирует автосовпадение",
+      "rules": {
+        "left_id": "id",
+        "right_id": "id",
+        "fields": [
+          {
+            "left": "full_name",
+            "right": "full_name",
+            "mode": "text",
+            "weight": 70,
+            "block_on_conflict": true
+          },
+          {
+            "left": "email",
+            "right": "email",
+            "mode": "exact",
+            "weight": 30,
+            "block_on_conflict": true
+          }
+        ],
+        "review": 65,
+        "accept": 66.82,
+        "name_part_limit": 1000
+      },
+      "metrics": {
+        "true_by_status": {
+          "accepted": 290322,
+          "review": 88202,
+          "below_threshold": 462175,
+          "no_candidate": 9301
+        },
+        "false_by_status": {
+          "accepted": 936,
+          "review": 4995,
+          "below_threshold": 2896298
+        },
+        "true_accepted": 290322,
+        "false_accepted": 936,
+        "true_not_automatically_accepted": 559678,
+        "true_not_shown": 471476,
+        "precision": 0.996786354366232,
+        "recall": 0.34155529411764707,
+        "scored_pairs": 3742928
+      },
+      "elapsed_seconds": 183.632,
+      "peak_working_set_bytes": 1516929024,
+      "peak_working_set_mib": 1446.7,
+      "working_set_before_bytes": 1343406080,
+      "peak_delta_bytes": 173522944,
+      "examples": {
+        "Русаков-Петухов": {
+          "left_id": "0265711",
+          "right_id": 1000009,
+          "is_correct_pair": true,
+          "candidate_found": true,
+          "status": "review",
+          "candidate_basis": [
+            {
+              "kind": "exact_value",
+              "left_path": "full_name",
+              "right_path": "full_name",
+              "left_value": "русаков-петухов александр егорович",
+              "right_value": "русаков-петухов александр егорович",
+              "frequency": [
+                1,
+                1
+              ]
+            }
+          ],
+          "score": 70.0,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Русаков-Петухов Александр Егорович"
+              ],
+              "right": [
+                "Русаков-Петухов Александр Егорович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "margo285711@post.test"
+              ],
+              "right": [
+                "margo285711@post.tset"
+              ]
+            }
+          ]
+        },
+        "Максимов": {
+          "left_id": "0000160",
+          "right_id": 1390760,
+          "is_correct_pair": false,
+          "candidate_found": true,
+          "status": "review",
+          "candidate_basis": [
+            {
+              "kind": "exact_value",
+              "left_path": "full_name",
+              "right_path": "full_name",
+              "left_value": "максимов сергей егорович",
+              "right_value": "максимов сергей егорович",
+              "frequency": [
+                1,
+                1
+              ]
+            }
+          ],
+          "score": 70.0,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Максимов Сергей Егорович"
+              ],
+              "right": [
+                "Максимов Сергей Егорович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "nick562746@example.test"
+              ],
+              "right": [
+                "marina100909@example.test"
+              ]
+            }
+          ]
+        },
+        "Лебедев": {
+          "left_id": "0487165",
+          "right_id": 1000023,
+          "is_correct_pair": true,
+          "candidate_found": false,
+          "status": "no_candidate",
+          "candidate_basis": [],
+          "score": null,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Лебедев Виктор Данилович"
+              ],
+              "right": [
+                "Леедев Виктор Данилович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "vera698828@post.test"
+              ],
+              "right": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "email_domain_swap",
+      "label": "#3: опечатка в домене email",
+      "rules": {
+        "left_id": "id",
+        "right_id": "id",
+        "fields": [
+          {
+            "left": "full_name",
+            "right": "full_name",
+            "mode": "text",
+            "weight": 70,
+            "block_on_conflict": true
+          },
+          {
+            "left": "email",
+            "right": "email",
+            "mode": "email_domain_swap",
+            "weight": 30,
+            "block_on_conflict": true
+          }
+        ],
+        "review": 65,
+        "accept": 66.82,
+        "name_part_limit": 1000
+      },
+      "metrics": {
+        "true_by_status": {
+          "accepted": 298863,
+          "review": 79661,
+          "below_threshold": 462175,
+          "no_candidate": 9301
+        },
+        "false_by_status": {
+          "accepted": 936,
+          "review": 4995,
+          "below_threshold": 2896298
+        },
+        "true_accepted": 298863,
+        "false_accepted": 936,
+        "true_not_automatically_accepted": 551137,
+        "true_not_shown": 471476,
+        "precision": 0.996877908198493,
+        "recall": 0.3516035294117647,
+        "scored_pairs": 3742928
+      },
+      "elapsed_seconds": 192.912,
+      "peak_working_set_bytes": 1569579008,
+      "peak_working_set_mib": 1496.9,
+      "working_set_before_bytes": 1520472064,
+      "peak_delta_bytes": 49106944,
+      "examples": {
+        "Русаков-Петухов": {
+          "left_id": "0265711",
+          "right_id": 1000009,
+          "is_correct_pair": true,
+          "candidate_found": true,
+          "status": "accepted",
+          "candidate_basis": [
+            {
+              "kind": "exact_value",
+              "left_path": "full_name",
+              "right_path": "full_name",
+              "left_value": "русаков-петухов александр егорович",
+              "right_value": "русаков-петухов александр егорович",
+              "frequency": [
+                1,
+                1
+              ]
+            }
+          ],
+          "score": 85.0,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Русаков-Петухов Александр Егорович"
+              ],
+              "right": [
+                "Русаков-Петухов Александр Егорович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "margo285711@post.test"
+              ],
+              "right": [
+                "margo285711@post.tset"
+              ]
+            }
+          ]
+        },
+        "Максимов": {
+          "left_id": "0000160",
+          "right_id": 1390760,
+          "is_correct_pair": false,
+          "candidate_found": true,
+          "status": "review",
+          "candidate_basis": [
+            {
+              "kind": "exact_value",
+              "left_path": "full_name",
+              "right_path": "full_name",
+              "left_value": "максимов сергей егорович",
+              "right_value": "максимов сергей егорович",
+              "frequency": [
+                1,
+                1
+              ]
+            }
+          ],
+          "score": 70.0,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Максимов Сергей Егорович"
+              ],
+              "right": [
+                "Максимов Сергей Егорович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "nick562746@example.test"
+              ],
+              "right": [
+                "marina100909@example.test"
+              ]
+            }
+          ]
+        },
+        "Лебедев": {
+          "left_id": "0487165",
+          "right_id": 1000023,
+          "is_correct_pair": true,
+          "candidate_found": false,
+          "status": "no_candidate",
+          "candidate_basis": [],
+          "score": null,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Лебедев Виктор Данилович"
+              ],
+              "right": [
+                "Леедев Виктор Данилович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "vera698828@post.test"
+              ],
+              "right": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "name_typo_scoring",
+      "label": "#4: опечатка ФИО только у уже отобранного кандидата",
+      "rules": {
+        "left_id": "id",
+        "right_id": "id",
+        "fields": [
+          {
+            "left": "full_name",
+            "right": "full_name",
+            "mode": "name_typo",
+            "weight": 70,
+            "block_on_conflict": true
+          },
+          {
+            "left": "email",
+            "right": "email",
+            "mode": "exact",
+            "weight": 30,
+            "block_on_conflict": true
+          }
+        ],
+        "review": 65,
+        "accept": 66.82,
+        "name_part_limit": 1000
+      },
+      "metrics": {
+        "true_by_status": {
+          "accepted": 290322,
+          "review": 91688,
+          "below_threshold": 458689,
+          "no_candidate": 9301
+        },
+        "false_by_status": {
+          "accepted": 936,
+          "review": 4995,
+          "below_threshold": 2896298
+        },
+        "true_accepted": 290322,
+        "false_accepted": 936,
+        "true_not_automatically_accepted": 559678,
+        "true_not_shown": 467990,
+        "precision": 0.996786354366232,
+        "recall": 0.34155529411764707,
+        "scored_pairs": 3742928
+      },
+      "elapsed_seconds": 190.121,
+      "peak_working_set_bytes": 1618763776,
+      "peak_working_set_mib": 1543.8,
+      "working_set_before_bytes": 1569669120,
+      "peak_delta_bytes": 49094656,
+      "examples": {
+        "Русаков-Петухов": {
+          "left_id": "0265711",
+          "right_id": 1000009,
+          "is_correct_pair": true,
+          "candidate_found": true,
+          "status": "review",
+          "candidate_basis": [
+            {
+              "kind": "exact_value",
+              "left_path": "full_name",
+              "right_path": "full_name",
+              "left_value": "русаков-петухов александр егорович",
+              "right_value": "русаков-петухов александр егорович",
+              "frequency": [
+                1,
+                1
+              ]
+            }
+          ],
+          "score": 70.0,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Русаков-Петухов Александр Егорович"
+              ],
+              "right": [
+                "Русаков-Петухов Александр Егорович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "margo285711@post.test"
+              ],
+              "right": [
+                "margo285711@post.tset"
+              ]
+            }
+          ]
+        },
+        "Максимов": {
+          "left_id": "0000160",
+          "right_id": 1390760,
+          "is_correct_pair": false,
+          "candidate_found": true,
+          "status": "review",
+          "candidate_basis": [
+            {
+              "kind": "exact_value",
+              "left_path": "full_name",
+              "right_path": "full_name",
+              "left_value": "максимов сергей егорович",
+              "right_value": "максимов сергей егорович",
+              "frequency": [
+                1,
+                1
+              ]
+            }
+          ],
+          "score": 70.0,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Максимов Сергей Егорович"
+              ],
+              "right": [
+                "Максимов Сергей Егорович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "nick562746@example.test"
+              ],
+              "right": [
+                "marina100909@example.test"
+              ]
+            }
+          ]
+        },
+        "Лебедев": {
+          "left_id": "0487165",
+          "right_id": 1000023,
+          "is_correct_pair": true,
+          "candidate_found": false,
+          "status": "no_candidate",
+          "candidate_basis": [],
+          "score": null,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Лебедев Виктор Данилович"
+              ],
+              "right": [
+                "Леедев Виктор Данилович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "vera698828@post.test"
+              ],
+              "right": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "name_part_candidates",
+      "label": "#5: дополнительно отбор по частям ФИО",
+      "rules": {
+        "left_id": "id",
+        "right_id": "id",
+        "fields": [
+          {
+            "left": "full_name",
+            "right": "full_name",
+            "mode": "name_typo",
+            "weight": 70,
+            "block_on_conflict": true
+          },
+          {
+            "left": "email",
+            "right": "email",
+            "mode": "exact",
+            "weight": 30,
+            "block_on_conflict": true
+          }
+        ],
+        "review": 65,
+        "accept": 66.82,
+        "name_part_limit": 1000
+      },
+      "metrics": {
+        "true_by_status": {
+          "accepted": 290322,
+          "review": 91688,
+          "below_threshold": 458689,
+          "no_candidate": 9301
+        },
+        "false_by_status": {
+          "accepted": 936,
+          "review": 4995,
+          "below_threshold": 4913533
+        },
+        "true_accepted": 290322,
+        "false_accepted": 936,
+        "true_not_automatically_accepted": 559678,
+        "true_not_shown": 467990,
+        "precision": 0.996786354366232,
+        "recall": 0.34155529411764707,
+        "scored_pairs": 5760163
+      },
+      "elapsed_seconds": 400.492,
+      "peak_working_set_bytes": 1631027200,
+      "peak_working_set_mib": 1555.5,
+      "working_set_before_bytes": 1342697472,
+      "peak_delta_bytes": 288329728,
+      "examples": {
+        "Русаков-Петухов": {
+          "left_id": "0265711",
+          "right_id": 1000009,
+          "is_correct_pair": true,
+          "candidate_found": true,
+          "status": "review",
+          "candidate_basis": [
+            {
+              "kind": "exact_value",
+              "left_path": "full_name",
+              "right_path": "full_name",
+              "left_value": "русаков-петухов александр егорович",
+              "right_value": "русаков-петухов александр егорович",
+              "frequency": [
+                1,
+                1
+              ]
+            }
+          ],
+          "score": 70.0,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Русаков-Петухов Александр Егорович"
+              ],
+              "right": [
+                "Русаков-Петухов Александр Егорович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "margo285711@post.test"
+              ],
+              "right": [
+                "margo285711@post.tset"
+              ]
+            }
+          ]
+        },
+        "Максимов": {
+          "left_id": "0000160",
+          "right_id": 1390760,
+          "is_correct_pair": false,
+          "candidate_found": true,
+          "status": "review",
+          "candidate_basis": [
+            {
+              "kind": "exact_value",
+              "left_path": "full_name",
+              "right_path": "full_name",
+              "left_value": "максимов сергей егорович",
+              "right_value": "максимов сергей егорович",
+              "frequency": [
+                1,
+                1
+              ]
+            }
+          ],
+          "score": 70.0,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Максимов Сергей Егорович"
+              ],
+              "right": [
+                "Максимов Сергей Егорович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "nick562746@example.test"
+              ],
+              "right": [
+                "marina100909@example.test"
+              ]
+            }
+          ]
+        },
+        "Лебедев": {
+          "left_id": "0487165",
+          "right_id": 1000023,
+          "is_correct_pair": true,
+          "candidate_found": false,
+          "status": "no_candidate",
+          "candidate_basis": [],
+          "score": null,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Лебедев Виктор Данилович"
+              ],
+              "right": [
+                "Леедев Виктор Данилович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "vera698828@post.test"
+              ],
+              "right": []
+            }
+          ]
+        }
+      }
+    },
+    {
+      "key": "combined",
+      "label": "#3 + #4 + #5: совместный вариант",
+      "rules": {
+        "left_id": "id",
+        "right_id": "id",
+        "fields": [
+          {
+            "left": "full_name",
+            "right": "full_name",
+            "mode": "name_typo",
+            "weight": 70,
+            "block_on_conflict": true
+          },
+          {
+            "left": "email",
+            "right": "email",
+            "mode": "email_domain_swap",
+            "weight": 30,
+            "block_on_conflict": true
+          }
+        ],
+        "review": 65,
+        "accept": 66.82,
+        "name_part_limit": 1000
+      },
+      "metrics": {
+        "true_by_status": {
+          "accepted": 298863,
+          "review": 83147,
+          "below_threshold": 458689,
+          "no_candidate": 9301
+        },
+        "false_by_status": {
+          "accepted": 936,
+          "review": 4995,
+          "below_threshold": 4913533
+        },
+        "true_accepted": 298863,
+        "false_accepted": 936,
+        "true_not_automatically_accepted": 551137,
+        "true_not_shown": 467990,
+        "precision": 0.996877908198493,
+        "recall": 0.3516035294117647,
+        "scored_pairs": 5760163
+      },
+      "elapsed_seconds": 439.917,
+      "peak_working_set_bytes": 1746386944,
+      "peak_working_set_mib": 1665.5,
+      "working_set_before_bytes": 1634750464,
+      "peak_delta_bytes": 111636480,
+      "examples": {
+        "Русаков-Петухов": {
+          "left_id": "0265711",
+          "right_id": 1000009,
+          "is_correct_pair": true,
+          "candidate_found": true,
+          "status": "accepted",
+          "candidate_basis": [
+            {
+              "kind": "exact_value",
+              "left_path": "full_name",
+              "right_path": "full_name",
+              "left_value": "русаков-петухов александр егорович",
+              "right_value": "русаков-петухов александр егорович",
+              "frequency": [
+                1,
+                1
+              ]
+            }
+          ],
+          "score": 85.0,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Русаков-Петухов Александр Егорович"
+              ],
+              "right": [
+                "Русаков-Петухов Александр Егорович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "margo285711@post.test"
+              ],
+              "right": [
+                "margo285711@post.tset"
+              ]
+            }
+          ]
+        },
+        "Максимов": {
+          "left_id": "0000160",
+          "right_id": 1390760,
+          "is_correct_pair": false,
+          "candidate_found": true,
+          "status": "review",
+          "candidate_basis": [
+            {
+              "kind": "exact_value",
+              "left_path": "full_name",
+              "right_path": "full_name",
+              "left_value": "максимов сергей егорович",
+              "right_value": "максимов сергей егорович",
+              "frequency": [
+                1,
+                1
+              ]
+            }
+          ],
+          "score": 70.0,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Максимов Сергей Егорович"
+              ],
+              "right": [
+                "Максимов Сергей Егорович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "nick562746@example.test"
+              ],
+              "right": [
+                "marina100909@example.test"
+              ]
+            }
+          ]
+        },
+        "Лебедев": {
+          "left_id": "0487165",
+          "right_id": 1000023,
+          "is_correct_pair": true,
+          "candidate_found": false,
+          "status": "no_candidate",
+          "candidate_basis": [],
+          "score": null,
+          "fields": [
+            {
+              "field": "full_name",
+              "left": [
+                "Лебедев Виктор Данилович"
+              ],
+              "right": [
+                "Леедев Виктор Данилович"
+              ]
+            },
+            {
+              "field": "email",
+              "left": [
+                "vera698828@post.test"
+              ],
+              "right": []
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "audit_file": "pair-audit.csv.gz",
+  "target_pair_audit": "pair-audit.csv.gz lists only the three named control pairs",
+  "measurement_notes": [
+    "Источник синтетических строк сгенерирован теми же формулами, что и SQL-генератор benchmarks/realistic_people.py; агрегаты качества и контрольные строки совпали.",
+    "Elapsed seconds measures evaluation only. Preparation separately includes Python generation, ingestion into SQLite, and index construction.",
+    "Peak working set sampled every 20 ms during each evaluation; RapidFuzz was not installed, so name typo comparison used the project's Python fallback."
+  ]
+}
