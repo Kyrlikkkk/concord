@@ -1,10 +1,12 @@
 import csv
+import hashlib
 import json
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
-from benchmarks.evaluate_datasets import evaluate_manifest
+from benchmarks.evaluate_datasets import evaluate_manifest, update_untracked_hash
 
 
 class DatasetEvaluationTests(unittest.TestCase):
@@ -94,6 +96,47 @@ class DatasetEvaluationTests(unittest.TestCase):
         self._csv("rules-a.csv", ["left_id", "right_id", "status"], [["L1", "R1", "accepte"]])
         with self.assertRaisesRegex(ValueError, "неизвестный статус"):
             evaluate_manifest(self.root / "manifest.json")
+
+    def test_existing_untracked_output_does_not_change_report_version(self):
+        repository = Path(__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory(dir=repository) as folder:
+            output = Path(folder) / "report.json"
+            first = evaluate_manifest(self.root / "manifest.json", output_path=output)
+            output.write_text(json.dumps(first), encoding="utf-8")
+            second = evaluate_manifest(self.root / "manifest.json", output_path=output)
+        self.assertEqual(first, second)
+
+    def test_output_must_not_overwrite_an_input(self):
+        truth = self.root / "truth.csv"
+        original = truth.read_bytes()
+        with self.assertRaisesRegex(ValueError, "совпадает с входным файлом"):
+            evaluate_manifest(self.root / "manifest.json", output_path=truth)
+        self.assertEqual(truth.read_bytes(), original)
+
+    def test_output_hardlink_to_input_is_rejected(self):
+        output = self.root / "linked-output.csv"
+        output.write_bytes(b"not actually linked")
+        with patch("benchmarks.evaluate_datasets.os.path.samefile", return_value=True):
+            with self.assertRaisesRegex(ValueError, "совпадает с входным файлом"):
+                evaluate_manifest(self.root / "manifest.json", output_path=output)
+
+    def test_untracked_file_hash_has_unambiguous_boundaries(self):
+        first = self.root / "first"
+        first.mkdir()
+        (first / "a").write_bytes(b"abc\0untracked\0b\0def")
+        second = self.root / "second"
+        second.mkdir()
+        (second / "a").write_bytes(b"abc")
+        (second / "b").write_bytes(b"def")
+
+        def digest(folder):
+            result = hashlib.sha256()
+            for name in sorted(p.name for p in folder.iterdir()):
+                path = folder / name
+                update_untracked_hash(result, name.encode(), path)
+            return result.hexdigest()
+
+        self.assertNotEqual(digest(first), digest(second))
 
 
 if __name__ == "__main__":

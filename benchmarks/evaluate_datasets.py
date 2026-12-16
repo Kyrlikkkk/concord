@@ -11,6 +11,7 @@ import csv
 import gzip
 import hashlib
 import json
+import os
 import platform
 import subprocess
 from collections import Counter, defaultdict
@@ -79,6 +80,26 @@ def ratio(numerator, denominator):
     return numerator / denominator if denominator else None
 
 
+def ensure_output_distinct(output_path, input_path):
+    if output_path is None:
+        return
+    output = Path(output_path)
+    source = Path(input_path)
+    same = output.resolve() == source.resolve()
+    if not same and output.exists() and source.exists():
+        same = os.path.samefile(output, source)
+    if same:
+        raise ValueError(f"Файл отчёта совпадает с входным файлом: {input_path}")
+
+
+def update_untracked_hash(digest, raw_path, path):
+    size = path.stat().st_size
+    digest.update(b"U" + len(raw_path).to_bytes(8, "big") + raw_path + size.to_bytes(8, "big"))
+    with path.open("rb") as stream:
+        while chunk := stream.read(1024 * 1024):
+            digest.update(chunk)
+
+
 def score(truth, predictions, group_ids):
     accepted = {pair for pair, status in predictions.items() if status == ACCEPTED}
     tp_pairs = truth & accepted
@@ -95,34 +116,55 @@ def score(truth, predictions, group_ids):
                 group_entities=len(group_ids), evaluated_left_entities=len(memberships))
 
 
-def program_version(root):
+def program_version(root, excluded_paths=()):
     try:
+        root = Path(subprocess.run(["git", "-C", str(root), "rev-parse", "--show-toplevel"],
+                                   check=True, capture_output=True, text=True).stdout.strip())
         revision = subprocess.run(["git", "-C", str(root), "rev-parse", "HEAD"],
                                   check=True, capture_output=True, text=True).stdout.strip()
-        patch = subprocess.run(["git", "-C", str(root), "diff", "HEAD", "--binary"],
-                               check=True, capture_output=True).stdout
+        excluded = set()
+        for path in excluded_paths:
+            try:
+                excluded.add(Path(path).resolve().relative_to(root.resolve()).as_posix())
+            except ValueError:
+                continue
+        command = ["git", "-C", str(root), "diff", "--binary", "HEAD", "--", "."]
+        command.extend(f":(exclude,literal){path}" for path in sorted(excluded))
+        diff = subprocess.Popen(command, stdout=subprocess.PIPE)
+        diff_hash = hashlib.sha256()
+        diff_size = 0
+        changed = False
+        while chunk := diff.stdout.read(1024 * 1024):
+            diff_hash.update(chunk)
+            diff_size += len(chunk)
+            changed = True
+        if diff.wait():
+            raise subprocess.CalledProcessError(diff.returncode, command)
+        patch_hash = hashlib.sha256()
+        patch_hash.update(b"D" + diff_size.to_bytes(8, "big") + diff_hash.digest())
         untracked = subprocess.run(["git", "-C", str(root), "ls-files", "--others",
                                     "--exclude-standard", "-z"],
                                    check=True, capture_output=True).stdout
-        patch = bytearray(patch)
         for raw_path in sorted(filter(None, untracked.split(b"\0"))):
             path = Path(root) / raw_path.decode("utf-8", errors="surrogateescape")
-            patch.extend(b"\0untracked\0" + raw_path + b"\0")
-            patch.extend(path.read_bytes())
-        patch = bytes(patch)
-        dirty = bool(subprocess.run(["git", "-C", str(root), "status", "--porcelain"],
-                                    check=True, capture_output=True).stdout)
+            if Path(raw_path.decode("utf-8", errors="surrogateescape")).as_posix() in excluded:
+                continue
+            changed = True
+            update_untracked_hash(patch_hash, raw_path, path)
     except (OSError, subprocess.CalledProcessError):
         revision = None
-        patch = b""
+        patch_hash = hashlib.sha256()
         dirty = None
+    else:
+        dirty = changed
     return dict(revision=revision, working_tree_dirty=dirty,
-                working_tree_patch_sha256=hashlib.sha256(patch).hexdigest(),
+                working_tree_patch_sha256=patch_hash.hexdigest(),
                 python=platform.python_version(), evaluator_format=FORMAT_VERSION)
 
 
-def evaluate_manifest(manifest_path):
+def evaluate_manifest(manifest_path, output_path=None):
     manifest_path = Path(manifest_path).resolve()
+    ensure_output_distinct(output_path, manifest_path)
     manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
     if manifest.get("format_version") != FORMAT_VERSION:
         raise ValueError(f"Поддерживается format_version={FORMAT_VERSION}")
@@ -131,6 +173,7 @@ def evaluate_manifest(manifest_path):
         raise ValueError("В манифесте нужен непустой список datasets")
     report_sets = []
     inputs = {"manifest": {"path": manifest_path.name, "sha256": sha256(manifest_path)}}
+    excluded_paths = [manifest_path, output_path] if output_path is not None else [manifest_path]
     names = set()
     for dataset in datasets:
         name = dataset.get("name")
@@ -145,8 +188,11 @@ def evaluate_manifest(manifest_path):
         truth_path = (manifest_path.parent / dataset["truth"]).resolve()
         groups_path = (manifest_path.parent / dataset["groups"]).resolve()
         data_path = (manifest_path.parent / dataset["data"]).resolve()
+        for path in (data_path, truth_path, groups_path):
+            ensure_output_distinct(output_path, path)
         truth, links_by_left = load_truth(truth_path)
         groups = load_groups(groups_path, definitions)
+        excluded_paths.extend((data_path, truth_path, groups_path))
         inputs[name] = {"data": {"path": dataset["data"], "sha256": sha256(data_path)},
                         "truth": {"path": dataset["truth"], "sha256": sha256(truth_path)},
                         "groups": {"path": dataset["groups"], "sha256": sha256(groups_path)}}
@@ -172,7 +218,9 @@ def evaluate_manifest(manifest_path):
                 raise ValueError(f"{name}/{config_name}: в манифесте нужен непустой объект rules")
             config_names.add(config_name)
             predictions_path = (manifest_path.parent / config["predictions"]).resolve()
+            ensure_output_distinct(output_path, predictions_path)
             predictions = load_predictions(predictions_path)
+            excluded_paths.append(predictions_path)
             run_input = {"path": config["predictions"], "sha256": sha256(predictions_path)}
             inputs[name][config_name] = run_input
             by_group = {group: score(truth, predictions, ids) for group, ids in sorted(groups.items())}
@@ -193,7 +241,7 @@ def evaluate_manifest(manifest_path):
                                 group_intersections={a: {b: len(ga & gb) for b, gb in sorted(groups.items())}
                                                      for a, ga in sorted(groups.items())},
                                 runs=run_reports))
-    return dict(format_version=FORMAT_VERSION, program=program_version(manifest_path.parent),
+    return dict(format_version=FORMAT_VERSION, program=program_version(manifest_path.parent, excluded_paths),
                 evaluator_sha256=sha256(Path(__file__)), inputs=inputs, datasets=report_sets)
 
 
@@ -202,7 +250,7 @@ def main():
     parser.add_argument("manifest", type=Path)
     parser.add_argument("output", type=Path)
     args = parser.parse_args()
-    report = evaluate_manifest(args.manifest)
+    report = evaluate_manifest(args.manifest, output_path=args.output)
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True) + "\n",
                            encoding="utf-8")
